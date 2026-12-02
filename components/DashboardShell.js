@@ -62,6 +62,8 @@ const navConfig = {
         { label: "Marketing Plan", href: "/dashboard?view=growth-assistant", icon: Sparkles },
         { label: "Weekly Calendar", href: "/dashboard?view=growth-autopilot", icon: CalendarDays },
         { label: "Reel Studio", href: "/dashboard/reel-studio", icon: Film },
+        { label: "Carousel Studio", href: "/dashboard/carousel-studio", icon: Film },
+        { label: "Story Studio", href: "/dashboard/story-studio", icon: Film },
         { label: "Insights", href: "/dashboard/inventory-intelligence", icon: Lightbulb },
         { label: "Settings", href: "/dashboard/settings", icon: Settings },
     ],
