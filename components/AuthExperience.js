@@ -26,21 +26,21 @@ const roleOptions = [
     {
         value: "client",
         title: "I am a Business Owner",
-        helper: "I want help with digital services.",
+        helper: "Upload photos from mobile, build AI inventory, and export to Instagram & Facebook.",
         icon: BriefcaseBusiness,
     },
     {
         value: "worker",
-        title: "I want to Earn with ORVA",
-        helper: "I want to work as a digital setup specialist.",
+        title: "I am an ORVA Worker",
+        helper: "Log in to the specialist dashboard to manage assigned setups and client tasks.",
         icon: UsersRound,
     },
 ];
 
 const trustPoints = [
-    "Simple service requests",
-    "Clear updates",
-    "Secure payments",
+    "Mobile photo uploads",
+    "AI inventory lists",
+    "IG & FB publishing",
 ];
 
 const checkoutIntentKey = "ikigai_pending_service_checkout";
@@ -137,8 +137,10 @@ function Message({ type, children }) {
 }
 
 function AuthModeToggle({ unified, href, active, onClick, children }) {
-    const className = `rounded-xl px-4 py-3 text-center text-sm font-semibold transition ${
-        active ? "bg-white text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-900"
+    const className = `cursor-pointer rounded-full px-4 py-2.5 text-center text-sm font-semibold transition-all duration-200 ${
+        active
+            ? "bg-[var(--white)] text-[var(--ink)] shadow-[0_8px_20px_-6px_rgba(15,25,35,0.16)]"
+            : "text-[var(--mid)] hover:text-[var(--ink)]"
     }`;
 
     if (unified) {
@@ -381,45 +383,45 @@ export function AuthExperience({ mode = "login", unified = false }) {
         <main className="gradient-page min-h-[calc(100vh-80px)] px-6 py-10 md:py-16">
             <section className="mx-auto grid max-w-[1440px] overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white/70 shadow-2xl shadow-blue-100/50 backdrop-blur-2xl lg:grid-cols-[1.02fr_0.98fr]">
                 <div className="auth-brand-panel relative m-3 overflow-hidden p-8 text-white md:p-12">
-                    <div className="absolute -left-24 -top-24 h-80 w-80 rounded-full bg-blue-500/20 blur-3xl" />
-                    <div className="absolute bottom-0 right-0 h-96 w-96 translate-x-28 translate-y-28 rounded-full bg-indigo-500/20 blur-3xl" />
+                    <div className="liquid-orb pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-blue-500/25 blur-3xl" />
+                    <div className="liquid-orb-delayed pointer-events-none absolute bottom-0 right-0 h-96 w-96 translate-x-28 translate-y-28 rounded-full bg-sky-400/20 blur-3xl" />
                     <div className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-blue-300/50 to-transparent" />
 
                     <div className="relative">
-                        <div className="inline-flex items-center gap-2 rounded-full border border-blue-300/30 bg-white/10 px-4 py-2 text-sm font-semibold uppercase tracking-[0.16em] text-blue-200">
-                            <Sparkles className="h-4 w-4" />
+                        <div className="inline-flex items-center gap-2 rounded-full border border-blue-300/30 bg-white/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.16em] text-blue-200 backdrop-blur-md">
+                            <Sparkles className="h-3.5 w-3.5" />
                             Start with ORVA
                         </div>
 
-                        <h1 className="mt-8 max-w-2xl text-5xl font-semibold leading-tight tracking-[-0.05em] md:text-6xl">
-                            Get started without the confusion.
+                        <h1 className="mt-7 max-w-2xl text-4xl font-bold leading-tight tracking-[-0.04em] md:text-5xl">
+                            Your business &amp; specialist hub, simplified.
                         </h1>
-                        <p className="mt-5 max-w-xl text-lg leading-8 text-slate-300">
-                            Sign up, start a service, or join as a partner in a few simple steps.
+                        <p className="mt-4 max-w-xl text-base leading-7 text-slate-300">
+                            Sign in once — ORVA routes Business Owners straight to their product &amp; social dashboard, and ORVA Workers to their specialist workspace.
                         </p>
 
-                        <div className="mt-10 grid gap-4 sm:grid-cols-3">
+                        <div className="mt-9 grid gap-3.5 sm:grid-cols-3">
                             {trustPoints.map((point) => (
-                                <div key={point} className="rounded-3xl border border-white/10 bg-white/10 p-4 backdrop-blur-xl">
-                                    <ShieldCheck className="mb-3 h-5 w-5 text-blue-200" />
-                                    <p className="text-sm font-semibold leading-6 text-white">{point}</p>
+                                <div key={point} className="rounded-2xl border border-white/12 bg-white/[0.08] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl">
+                                    <ShieldCheck className="mb-2.5 h-5 w-5 text-sky-300" />
+                                    <p className="text-sm font-semibold leading-5 text-white">{point}</p>
                                 </div>
                             ))}
                         </div>
 
-                        <div className="mt-10 rounded-3xl border border-white/10 bg-white/10 p-5 backdrop-blur-xl">
-                            <p className="text-sm font-semibold text-blue-200">Choose your path</p>
+                        <div className="mt-8 rounded-3xl border border-white/12 bg-white/[0.08] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl">
+                            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sky-300">Two tailored workspaces</p>
                             <div className="mt-4 grid gap-4 sm:grid-cols-2">
                                 <div>
                                     <p className="font-semibold text-white">Business Owner</p>
                                     <p className="mt-1 text-sm leading-6 text-slate-300">
-                                        Start services, pay, and track progress.
+                                        Upload mobile photos, review AI inventory, and export to Instagram &amp; Facebook.
                                     </p>
                                 </div>
                                 <div>
-                                    <p className="font-semibold text-white">Digital Setup Specialist</p>
+                                    <p className="font-semibold text-white">ORVA Worker</p>
                                     <p className="mt-1 text-sm leading-6 text-slate-300">
-                                        Complete assigned digital setup work and send updates.
+                                        Complete assigned digital setup work, catalog tools, and send client updates.
                                     </p>
                                 </div>
                             </div>
@@ -429,7 +431,7 @@ export function AuthExperience({ mode = "login", unified = false }) {
 
                 <div className="flex items-center justify-center p-6 md:p-10">
                     <div className="w-full max-w-md">
-                        <div className="mb-7 grid grid-cols-2 rounded-2xl border border-slate-200 bg-slate-50 p-1 shadow-sm">
+                        <div className="mb-7 grid grid-cols-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 shadow-inner">
                             <AuthModeToggle
                                 unified={unified}
                                 href="/login"
@@ -487,24 +489,31 @@ export function AuthExperience({ mode = "login", unified = false }) {
                                                         setRole(option.value);
                                                         setErrors((prev) => ({ ...prev, role: "" }));
                                                     }}
-                                                    className={`flex gap-4 rounded-2xl border p-4 text-left transition duration-200 ${
+                                                    className={`group flex cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition-all duration-200 ${
                                                         selected
-                                                            ? "border-blue-300 bg-blue-50 text-blue-950 shadow-lg shadow-blue-100/70"
-                                                            : "border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-slate-50"
+                                                            ? "border-[var(--accent)] bg-[var(--accent-light)] text-[var(--ink)] shadow-[0_14px_30px_-12px_rgba(27,79,216,0.32)] ring-1 ring-[rgba(27,79,216,0.2)]"
+                                                            : "border-[var(--border)] bg-[var(--white)] text-[var(--ink3)] hover:-translate-y-0.5 hover:border-blue-300 hover:bg-[var(--surface)]"
                                                     }`}
                                                 >
                                                     <span
-                                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-                                                            selected ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-500"
+                                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105 ${
+                                                            selected ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25" : "bg-[var(--surface)] text-[var(--mid)]"
                                                         }`}
                                                     >
                                                         <Icon className="h-5 w-5" />
                                                     </span>
-                                                    <span>
-                                                        <span className="block text-sm font-semibold">{option.title}</span>
-                                                        <span className="mt-1 block text-xs leading-5 text-slate-500">
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block text-sm font-bold text-[var(--ink)]">{option.title}</span>
+                                                        <span className="mt-0.5 block text-xs leading-5 text-[var(--mid)]">
                                                             {option.helper}
                                                         </span>
+                                                    </span>
+                                                    <span
+                                                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+                                                            selected ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)]"
+                                                        }`}
+                                                    >
+                                                        {selected ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
                                                     </span>
                                                 </button>
                                             );
@@ -577,7 +586,7 @@ export function AuthExperience({ mode = "login", unified = false }) {
 
                             <Message type={message.type}>{message.text}</Message>
 
-                            <button type="submit" disabled={loading} className="btn-primary w-full py-3.5">
+                            <button type="submit" disabled={loading} className="btn-liquid w-full py-3.5 text-base">
                                 {loading ? (
                                     <>
                                         <Loader2 className="mr-2 h-5 w-5 animate-spin" />

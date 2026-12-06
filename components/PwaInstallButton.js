@@ -24,8 +24,10 @@ export function PwaInstallButton({ className = "" }) {
     useEffect(() => {
         if (typeof window === "undefined") return undefined;
 
-        setInstalled(isStandaloneDisplay());
-        setPlatform(isIosDevice() ? "ios" : isAndroidDevice() ? "android" : "desktop");
+        queueMicrotask(() => {
+            setInstalled(isStandaloneDisplay());
+            setPlatform(isIosDevice() ? "ios" : isAndroidDevice() ? "android" : "desktop");
+        });
 
         async function checkRelatedApps() {
             if (!navigator.getInstalledRelatedApps) return;
@@ -94,19 +96,24 @@ export function PwaInstallButton({ className = "" }) {
         <div className={`grid gap-2 ${className}`}>
             <button
                 type="button"
-                className={installed ? "btn border border-white/15 bg-white/10 text-white/55" : "btn border border-white/15 bg-transparent text-white/75 hover:border-white/35 hover:text-white"}
+                className={
+                    installed
+                        ? "btn-liquid-glass opacity-75"
+                        : "btn-liquid-glass"
+                }
                 onClick={installApp}
                 disabled={installed}
                 aria-disabled={installed}
             >
-                {installed ? <CheckCircle2 className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-                {installed ? "App installed" : "Download app"}
+                {installed ? <CheckCircle2 className="h-4 w-4 text-emerald-300" /> : <Smartphone className="h-4 w-4 text-sky-300" />}
+                <span>{installed ? "App installed" : "Download mobile app"}</span>
+                {!installed ? <Download className="h-3.5 w-3.5 opacity-80" /> : null}
             </button>
 
             {showHelp && !installed ? (
-                <div className="max-w-sm rounded-xl border border-white/10 bg-white/[0.08] p-3 text-left text-xs font-semibold leading-5 text-white/70 shadow-xl shadow-black/10 backdrop-blur">
-                    <div className="flex gap-2">
-                        <HelpIcon className="mt-0.5 h-4 w-4 shrink-0 text-[#7AF5FF]" />
+                <div className="max-w-sm animate-[dock-rise_240ms_cubic-bezier(0.22,1,0.36,1)_both] rounded-2xl border border-white/15 bg-white/[0.1] p-3.5 text-left text-xs font-medium leading-5 text-white/85 shadow-2xl shadow-black/25 backdrop-blur-xl">
+                    <div className="flex gap-2.5">
+                        <HelpIcon className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
                         <span>{help.text}</span>
                     </div>
                 </div>

@@ -79,12 +79,12 @@ export default function Navbar() {
     const navLinkClass = (item) => {
         const active = isActive(item);
         return [
-            "rounded-lg px-3.5 py-2 text-sm font-medium transition duration-150",
+            "rounded-full px-4 py-2 text-sm font-medium transition-all duration-200",
             active
-                ? "bg-white/10 text-white"
+                ? "bg-white/14 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.2)]"
                 : item.primary
                     ? "text-white/80 hover:bg-white/10 hover:text-white"
-                    : "text-white/50 hover:bg-white/10 hover:text-white",
+                    : "text-white/60 hover:bg-white/10 hover:text-white",
             item.subtle && !active ? "lg:text-white/45" : "",
         ].join(" ");
     };
@@ -92,22 +92,22 @@ export default function Navbar() {
     const closeMenu = () => setMenuOpen(false);
 
     const renderAuthActions = (mobile = false) => (
-        <div className={mobile ? "grid gap-3" : "hidden items-center gap-3 lg:flex"}>
+        <div className={mobile ? "grid gap-2.5" : "hidden items-center gap-2.5 lg:flex"}>
             {user ? (
                 <>
-                    <span className="hidden max-w-48 truncate text-sm text-white/45 xl:block">
+                    <span className="hidden max-w-48 truncate text-sm text-white/55 xl:block">
                         {user.email}
                     </span>
                     <Link
                         href={dashboardPath}
                         onClick={closeMenu}
-                        className="btn-primary justify-center px-5 py-2.5 text-sm"
+                        className="btn-liquid min-h-10 justify-center px-5 py-2 text-sm"
                     >
                         Dashboard
                     </Link>
                     <button
                         onClick={logout}
-                        className="rounded-lg border border-white/15 bg-transparent px-5 py-2.5 text-sm font-medium text-white/70 transition duration-150 hover:border-white/35 hover:text-white"
+                        className="cursor-pointer rounded-full border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-medium text-white/80 transition duration-200 hover:border-white/35 hover:bg-white/12 hover:text-white"
                     >
                         Logout
                     </button>
@@ -117,14 +117,14 @@ export default function Navbar() {
                     <Link
                         href="/auth"
                         onClick={closeMenu}
-                        className="rounded-lg border border-white/15 bg-transparent px-5 py-2.5 text-sm font-medium text-white/75 transition duration-150 hover:border-white/35 hover:text-white"
+                        className="rounded-full border border-white/15 bg-white/[0.06] px-5 py-2 text-sm font-medium text-white/85 transition duration-200 hover:border-white/35 hover:bg-white/12 hover:text-white"
                     >
                         Login
                     </Link>
                     <Link
                         href="/auth"
                         onClick={closeMenu}
-                        className="btn-primary justify-center px-5 py-2.5 text-sm"
+                        className="btn-liquid min-h-10 justify-center px-5 py-2 text-sm"
                     >
                         Get started
                     </Link>
@@ -135,12 +135,14 @@ export default function Navbar() {
 
     return (
         <header
-            className={`sticky top-0 z-50 bg-[var(--ink)] transition duration-300 ${
-                scrolled ? "shadow-lg shadow-slate-950/15" : ""
+            className={`sticky top-0 z-50 border-b transition-all duration-300 backdrop-blur-2xl ${
+                scrolled
+                    ? "border-white/12 bg-[#0d1624]/88 shadow-[0_14px_38px_rgba(4,10,20,0.38)]"
+                    : "border-white/[0.06] bg-[#0f1923]/95"
             }`}
         >
             <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-                <div className="flex h-14 items-center justify-between gap-4">
+                <div className="flex h-16 items-center justify-between gap-4">
                     <Link
                         href="/"
                         onClick={closeMenu}
@@ -150,7 +152,7 @@ export default function Navbar() {
                         <BrandLogo size="compact" />
                     </Link>
 
-                    <nav className="hidden items-center gap-1 lg:flex">
+                    <nav className="hidden items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1 lg:flex">
                         {navItems.map((item) => (
                             <Link key={item.href} href={item.href} className={navLinkClass(item)}>
                                 {item.label}
@@ -163,7 +165,7 @@ export default function Navbar() {
                         <button
                             type="button"
                             onClick={() => setMenuOpen((open) => !open)}
-                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-transparent text-white/80 transition duration-150 hover:border-white/35 hover:text-white lg:hidden"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-white/85 transition duration-200 hover:border-white/35 hover:bg-white/12 hover:text-white active:scale-95 lg:hidden"
                             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
                             aria-expanded={menuOpen}
                         >
@@ -173,8 +175,8 @@ export default function Navbar() {
                 </div>
 
                 {menuOpen && (
-                    <div className="pb-4 lg:hidden">
-                        <div className="rounded-xl border border-white/10 bg-[var(--ink2)] p-3 shadow-xl shadow-slate-950/20">
+                    <div className="animate-[dock-rise_220ms_cubic-bezier(0.22,1,0.36,1)_both] pb-4 lg:hidden">
+                        <div className="rounded-2xl border border-white/12 bg-[#122033]/95 p-3 shadow-2xl shadow-slate-950/40 backdrop-blur-2xl">
                             <nav className="grid gap-1">
                                 {navItems.map((item) => (
                                     <Link
@@ -182,12 +184,12 @@ export default function Navbar() {
                                         href={item.href}
                                         onClick={closeMenu}
                                         className={[
-                                            "rounded-lg px-4 py-3 text-sm font-medium transition duration-150",
+                                            "rounded-xl px-4 py-3 text-sm font-medium transition duration-150",
                                             isActive(item)
-                                                ? "bg-white/10 text-white"
+                                                ? "bg-white/12 text-white"
                                                 : item.primary
                                                     ? "text-white/80 hover:bg-white/10 hover:text-white"
-                                                    : "text-white/50 hover:bg-white/10 hover:text-white",
+                                                    : "text-white/60 hover:bg-white/10 hover:text-white",
                                         ].join(" ")}
                                     >
                                         {item.label}

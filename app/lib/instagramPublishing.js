@@ -156,3 +156,96 @@ export async function publishProductReelToInstagram({ product, connection, mockM
     if (!published.id) throw new Error(`${instagramPermissionMessage} Instagram did not return a published reel ID.`);
     return { externalPostId: published.id, caption, mock: false };
 }
+
+export async function publishCarouselToInstagram({ imageUrls = [], caption = "", connection, mockMode = false }) {
+    const cleanUrls = (imageUrls || []).filter((url) => typeof url === "string" && url.trim()).slice(0, 10);
+    if (cleanUrls.length < 2) {
+        throw new Error("Select at least 2 images to publish an Instagram Carousel.");
+    }
+    const cleanCaption = String(caption || "").trim();
+    if (mockMode) {
+        return { externalPostId: `${mockExternalPostId(Date.now())}-carousel`, caption: cleanCaption, mock: true };
+    }
+
+    const instagramAccountId = connection?.external_account_id;
+    const accessToken = connection?.access_token;
+    if (!instagramAccountId || !accessToken) {
+        throw new Error(`${instagramPermissionMessage} Connect Instagram Business before publishing.`);
+    }
+
+    const invalidUrl = cleanUrls.find((url) => url.startsWith("data:") || url.startsWith("blob:"));
+    if (invalidUrl) {
+        throw new Error("Instagram Carousel requires publicly accessible HTTPS image URLs.");
+    }
+
+    const childIds = [];
+    for (const imageUrl of cleanUrls) {
+        const child = await graphPost(`${instagramAccountId}/media`, new URLSearchParams({
+            image_url: imageUrl,
+            is_carousel_item: "true",
+            access_token: accessToken,
+        }));
+        if (!child.id) {
+            throw new Error("Instagram did not return an item ID for one of the carousel slides.");
+        }
+        await waitForInstagramMediaContainer({ containerId: child.id, accessToken, contentType: "carousel slide" });
+        childIds.push(child.id);
+    }
+
+    const carouselParams = new URLSearchParams({
+        media_type: "CAROUSEL",
+        children: childIds.join(","),
+        access_token: accessToken,
+    });
+    if (cleanCaption) carouselParams.set("caption", cleanCaption);
+
+    const carouselContainer = await graphPost(`${instagramAccountId}/media`, carouselParams);
+    await waitForInstagramMediaContainer({ containerId: carouselContainer.id, accessToken, contentType: "carousel" });
+
+    const published = await graphPost(`${instagramAccountId}/media_publish`, new URLSearchParams({
+        creation_id: carouselContainer.id,
+        access_token: accessToken,
+    }));
+    if (!published.id) throw new Error(`${instagramPermissionMessage} Instagram did not return a published carousel ID.`);
+    return { externalPostId: published.id, caption: cleanCaption, mock: false };
+}
+
+export async function publishStoryToInstagram({ mediaUrl = "", mediaKind = "image", connection, mockMode = false }) {
+    if (!mediaUrl) throw new Error("Choose or design a Story image or video before publishing.");
+    if (mockMode) {
+        return { externalPostId: `${mockExternalPostId(Date.now())}-story`, mock: true };
+    }
+
+    const instagramAccountId = connection?.external_account_id;
+    const accessToken = connection?.access_token;
+    if (!instagramAccountId || !accessToken) {
+        throw new Error(`${instagramPermissionMessage} Connect Instagram Business before publishing a Story.`);
+    }
+    if (mediaUrl.startsWith("data:") || mediaUrl.startsWith("blob:")) {
+        throw new Error("Instagram Story publishing requires a publicly accessible HTTPS media URL.");
+    }
+
+    const params = new URLSearchParams({
+        media_type: "STORIES",
+        access_token: accessToken,
+    });
+    if (mediaKind === "video") {
+        params.set("video_url", mediaUrl);
+    } else {
+        params.set("image_url", mediaUrl);
+    }
+
+    const container = await graphPost(`${instagramAccountId}/media`, params);
+    await waitForInstagramMediaContainer({
+        containerId: container.id,
+        accessToken,
+        contentType: mediaKind === "video" ? "story video" : "story",
+    });
+
+    const published = await graphPost(`${instagramAccountId}/media_publish`, new URLSearchParams({
+        creation_id: container.id,
+        access_token: accessToken,
+    }));
+    if (!published.id) throw new Error(`${instagramPermissionMessage} Instagram did not return a published Story ID.`);
+    return { externalPostId: published.id, mock: false };
+}

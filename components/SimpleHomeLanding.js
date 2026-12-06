@@ -122,64 +122,75 @@ function FlowVisual({ step, index }) {
 export function SimpleHomeLanding() {
     return (
         <main className="gradient-page overflow-hidden">
-            <section className="hero-section px-6 py-16 md:px-10 md:py-20">
+            <section className="hero-section px-6 py-16 md:px-10 md:py-24">
                 <div className="hero-grid-bg" />
-                <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1fr_0.82fr]">
+                <div
+                    aria-hidden="true"
+                    className="liquid-orb pointer-events-none absolute -left-24 top-8 h-80 w-80 rounded-full bg-blue-500/20 blur-3xl"
+                />
+                <div
+                    aria-hidden="true"
+                    className="liquid-orb-delayed pointer-events-none absolute -right-24 bottom-4 h-96 w-96 rounded-full bg-sky-400/15 blur-3xl"
+                />
+                <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1fr_0.84fr]">
                     <div className="animate-fade-up">
                         <div className="hero-pill">
                             <div className="hero-pulse" />
                             For local shops, boutiques, kitchens, and catalog sellers
                         </div>
                         <h1 className="hero-h1 max-w-4xl md:text-6xl">
-                            Add products once.<br />
-                            <span>Sell everywhere faster.</span>
+                            Upload photos from your phone.<br />
+                            <span className="bg-gradient-to-r from-[#7ba7f0] via-[#93c5fd] to-[#5eead4] bg-clip-text text-transparent">
+                                AI inventory to IG &amp; FB.
+                            </span>
                         </h1>
-                        <p className="hero-sub max-w-xl">
-                            ORVA turns your product list, or even product photos with prices, into a clean digital catalog, social-ready posts, and update tasks for WhatsApp, Instagram, Facebook, and your online store preview.
+                        <p className="hero-sub max-w-xl text-white/65">
+                            ORVA turns mobile product photos or CSVs into an AI-generated inventory list, clean digital catalog, and ready-to-publish posts for Instagram, Facebook, and WhatsApp.
                         </p>
 
-                        <div className="mb-14 flex flex-col gap-3 sm:flex-row">
-                            <a href="/auth" className="btn btn-primary">
+                        <div className="mb-12 flex flex-col gap-3 sm:flex-row sm:items-start">
+                            <a href="/auth" className="btn-liquid py-3.5 text-base">
                                 Start ORVA
+                                <ArrowRight className="h-4 w-4" />
                             </a>
                             <PwaInstallButton />
                         </div>
 
-                        <div className="stats-strip">
+                        <div className="stats-strip backdrop-blur-md">
                             {[
                                 ["2", "Ways to start"],
                                 ["3", "Social channels"],
-                                ["0", "ERP complexity"],
+                                ["1-tap", "Mobile install"],
                             ].map(([value, label]) => (
                                 <div key={label} className="stats-cell">
                                     <div className="stats-n">{value}</div>
-                                    <div className="stats-l">{label}</div>
+                                    <div className="stats-l text-white/50">{label}</div>
                                 </div>
                             ))}
                         </div>
                     </div>
 
                     <div className="premium-stage animate-fade-up-delay">
-                        <div className="premium-float overflow-hidden rounded-2xl border border-white/10 bg-white/[0.06] p-3 shadow-2xl shadow-black/20 backdrop-blur">
+                        <div className="premium-float overflow-hidden rounded-3xl border border-white/15 bg-white/[0.07] p-3.5 shadow-[0_32px_90px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-xl">
                             <div className="grid gap-3 sm:grid-cols-[0.86fr_1fr]">
                                 <div className="grid gap-3">
                                     {heroShowcase.slice(0, 2).map((item) => (
-                                        <div key={item.title} className="relative overflow-hidden rounded-xl border border-white/10 bg-white/10">
+                                        <div key={item.title} className="group relative overflow-hidden rounded-2xl border border-white/12 bg-white/10">
                                             <Image
                                                 src={item.image}
                                                 alt={item.alt}
                                                 width={420}
                                                 height={420}
                                                 sizes="(max-width: 640px) 44vw, 220px"
-                                                className="aspect-square w-full object-cover"
+                                                className="aspect-square w-full object-cover transition duration-500 group-hover:scale-105"
                                             />
-                                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/80 to-transparent px-3 pb-3 pt-10">
+                                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 to-transparent px-3 pb-3 pt-10">
                                                 <p className="text-xs font-bold text-white">{item.title}</p>
                                             </div>
                                         </div>
                                     ))}
                                 </div>
-                                <div className="relative overflow-hidden rounded-xl border border-white/10 bg-white/10">
+                                <div className="group relative overflow-hidden rounded-2xl border border-white/12 bg-white/10">
                                     <Image
                                         src={heroShowcase[2].image}
                                         alt={heroShowcase[2].alt}
@@ -187,25 +198,25 @@ export function SimpleHomeLanding() {
                                         height={560}
                                         priority
                                         sizes="(max-width: 640px) 50vw, 300px"
-                                        className="h-full min-h-[280px] w-full object-cover"
+                                        className="h-full min-h-[280px] w-full object-cover transition duration-500 group-hover:scale-105"
                                     />
-                                    <div className="absolute left-3 top-3 rounded-xl bg-white px-3 py-2 text-xs font-black text-[var(--accent)] shadow-lg">
-                                        ORVA output
+                                    <div className="absolute left-3 top-3 rounded-full border border-white/50 bg-white/90 px-3 py-1.5 text-xs font-extrabold text-[var(--accent)] shadow-lg backdrop-blur-md">
+                                        AI ready
                                     </div>
-                                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 to-transparent px-4 pb-4 pt-16">
-                                        <p className="text-lg font-bold leading-tight text-white">Inventory becomes scheduled product posts</p>
-                                        <p className="mt-1 text-xs leading-5 text-white/65">Upload, edit, schedule, or publish from one workspace.</p>
+                                    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 to-transparent px-4 pb-4 pt-16">
+                                        <p className="text-lg font-bold leading-tight text-white">Photos become ready-to-export posts</p>
+                                        <p className="mt-1 text-xs leading-5 text-white/75">Upload on mobile, review AI inventory, export to Instagram &amp; Facebook.</p>
                                     </div>
                                 </div>
                             </div>
                             <div className="mt-3 grid grid-cols-3 gap-2">
                                 {[
                                     ["Upload", FileSpreadsheet],
-                                    ["Edit", Sparkles],
-                                    ["Post", Send],
+                                    ["AI Draft", Sparkles],
+                                    ["Export", Send],
                                 ].map(([label, Icon]) => (
-                                    <div key={label} className="flex items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.08] px-2 py-2 text-xs font-bold text-white">
-                                        <Icon className="h-4 w-4 text-[#7BA7F0]" />
+                                    <div key={label} className="flex items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-3 py-2 text-xs font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
+                                        <Icon className="h-3.5 w-3.5 text-sky-300" />
                                         {label}
                                     </div>
                                 ))}
@@ -295,12 +306,15 @@ export function SimpleHomeLanding() {
                             ))}
                         </div>
                     </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-7">
-                        <Sparkles className="h-8 w-8 text-[var(--accent)]" />
-                        <p className="mt-4 text-base font-semibold text-[var(--ink)]">No inventory list? We can build it.</p>
-                        <p className="mt-2 text-sm leading-6 text-[var(--mid)]">Send product or shelf photos with prices and stock notes. ORVA creates clean product records that can be previewed and published to your digital channels.</p>
-                        <a href="/auth" className="btn btn-primary mt-6">
+                    <div className="interactive-tile rounded-3xl border border-[var(--border)] bg-[linear-gradient(180deg,var(--white),var(--surface))] p-7 shadow-[var(--shadow-soft)]">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent)]">
+                            <Sparkles className="h-6 w-6" />
+                        </div>
+                        <p className="mt-4 text-lg font-bold text-[var(--ink)]">No inventory list? We can build it.</p>
+                        <p className="mt-2 text-sm leading-6 text-[var(--mid)]">Send product or shelf photos with prices and stock notes from your phone. ORVA creates clean product records that can be previewed and exported to Instagram, Facebook, and WhatsApp.</p>
+                        <a href="/auth" className="btn-liquid mt-6">
                             Open ORVA
+                            <ArrowRight className="h-4 w-4" />
                         </a>
                     </div>
                 </div>

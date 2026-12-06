@@ -1,18 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, Camera, Check, Send } from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
+import {
+    buildNextSevenDaysIST,
+    combineISTDateAnd12HourTime,
+    format12HourTimeIST,
+    Time12HourPicker,
+} from "./ScheduleOnCalendarBox";
 
 const destinations = {
     facebook: { label: "Facebook" },
     instagram: { label: "Instagram" },
 };
-const primary = "inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-blue-800 px-5 font-bold text-white hover:bg-blue-900 disabled:bg-slate-200 disabled:text-slate-700";
-const field = "w-full rounded-lg border border-slate-500 bg-white px-3 py-2 text-slate-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800";
+const primary = "btn-liquid min-h-12 px-6 font-bold";
+const field = "form-field w-full rounded-xl";
 
 async function request(path, options = {}) {
     const { data } = await supabase.auth.getSession();
@@ -47,10 +53,12 @@ async function readPhoto(file) {
 }
 
 export default function QuickPostPage() {
+    const weekDays = useMemo(() => buildNextSevenDaysIST(), []);
     const [photo, setPhoto] = useState("");
     const [caption, setCaption] = useState("");
     const [scheduling, setScheduling] = useState(false);
-    const [scheduledFor, setScheduledFor] = useState("");
+    const [scheduleDay, setScheduleDay] = useState(weekDays[0].iso);
+    const [scheduleTime, setScheduleTime] = useState({ hour: 6, minute: "00", period: "PM" });
     const [accounts, setAccounts] = useState(null);
     const [selected, setSelected] = useState([]);
     const [results, setResults] = useState({});
@@ -131,15 +139,15 @@ export default function QuickPostPage() {
 
     return (
         <AuthGate allowedRoles="client">
-            <DashboardShell role="client" title="Create a post">
-                <section className="mx-auto grid max-w-5xl gap-5 rounded-lg border border-slate-300 bg-white p-4 text-slate-950 sm:p-6">
-                    <h2 className="text-xl font-bold">{photo ? "Choose where to post" : "Add a photo"}</h2>
-                    <div className="grid items-start gap-5 md:grid-cols-2">
-                        <div className="grid gap-2">
+            <DashboardShell role="client" eyebrow="Publish" title="Create a post" description="Pick a photo from your phone, add an optional caption, and publish or schedule to Instagram & Facebook.">
+                <section className="dashboard-panel mx-auto grid max-w-5xl gap-5 p-5 sm:p-7">
+                    <h2 className="text-xl font-bold text-[var(--ink)]">{photo ? "Choose where to post" : "Add a photo"}</h2>
+                    <div className="grid items-start gap-6 md:grid-cols-2">
+                        <div className="grid gap-3">
                             {photo && (
                                 // Local data URL, shown before anything is uploaded.
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img src={photo} alt="Post preview" className="aspect-square w-full rounded-lg border border-slate-300 bg-slate-50 object-contain motion-safe:animate-[orva-post-in_180ms_ease-out]" />
+                                <img src={photo} alt="Post preview" className="aspect-square w-full rounded-2xl border border-[var(--border)] bg-[var(--surface)] object-contain shadow-sm motion-safe:animate-[orva-post-in_180ms_ease-out]" />
                             )}
                             {!destinationsLocked && <label className={`${primary} relative cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue-800`}>
                                 <Camera className="h-5 w-5" /> {photo ? "Change photo" : "Choose photo"}
@@ -148,38 +156,49 @@ export default function QuickPostPage() {
                         </div>
                         <div key={photo ? "review" : "upload"} className="grid gap-4 motion-safe:animate-[orva-post-in_180ms_ease-out]">
                             {photo && <>
-                                <label className="grid gap-1 font-semibold">Caption (optional)<textarea rows={4} className={field} value={caption} onChange={(event) => setCaption(event.target.value)} disabled={Boolean(busy) || destinationsLocked} /></label>
-                                <fieldset className="grid gap-2" disabled={Boolean(busy) || destinationsLocked}>
-                                    <legend className="mb-2 font-semibold">Post to</legend>
+                                <label className="grid gap-1.5 text-sm font-semibold text-[var(--ink3)]">Caption (optional)<textarea rows={4} className={field} value={caption} onChange={(event) => setCaption(event.target.value)} disabled={Boolean(busy) || destinationsLocked} /></label>
+                                <fieldset className="grid gap-2.5" disabled={Boolean(busy) || destinationsLocked}>
+                                    <legend className="mb-1 text-sm font-semibold text-[var(--ink3)]">Post to</legend>
                                     {accounts?.map(({ channel, external_account_name }) => (
-                                        <label key={channel} className="flex min-h-12 items-center gap-3 rounded-lg border border-slate-400 px-3 py-2">
-                                            <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-800" checked={selected.includes(channel)} onChange={(event) => setSelected(event.target.checked ? [...selected, channel] : selected.filter((item) => item !== channel))} />
-                                            <span className="min-w-0 break-words"><strong>{destinations[channel].label}</strong>{external_account_name && <span className="block text-sm text-slate-700">{external_account_name}</span>}</span>
+                                        <label key={channel} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--white)] px-3.5 py-2.5 transition hover:border-[var(--accent)]">
+                                            <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-700" checked={selected.includes(channel)} onChange={(event) => setSelected(event.target.checked ? [...selected, channel] : selected.filter((item) => item !== channel))} />
+                                            <span className="min-w-0 break-words"><strong className="text-[var(--ink)]">{destinations[channel].label}</strong>{external_account_name && <span className="block text-sm text-[var(--mid)]">{external_account_name}</span>}</span>
                                         </label>
                                     ))}
                                 </fieldset>
-                                {!accounts && !error && <p role="status">Loading connected accounts…</p>}
-                                {accounts?.length === 0 && <Link href="/dashboard/connections" target="_blank" className="font-semibold text-blue-800 underline">Connect Facebook or Instagram (opens a new tab)</Link>}
+                                {!accounts && !error && <p role="status" className="text-sm text-[var(--mid)]">Loading connected accounts…</p>}
+                                {accounts?.length === 0 && <Link href="/dashboard/connections" target="_blank" className="font-semibold text-[var(--accent)] underline">Connect Facebook or Instagram (opens a new tab)</Link>}
                                 {Object.entries(results).map(([channel, result]) => (
-                                    <div key={channel} className={`rounded-lg border p-3 ${result.ok ? "border-green-700 bg-green-50 text-green-950" : "border-red-700 bg-red-50 text-red-950"}`}>
+                                    <div key={channel} className={`rounded-2xl border p-3.5 text-sm ${result.ok ? "border-emerald-300 bg-[var(--success-bg)] text-[var(--success)]" : "border-red-300 bg-[var(--danger-bg)] text-[var(--danger)]"}`}>
                                         <p>{result.ok && <Check className="mr-1 inline h-4 w-4" />}<strong>{destinations[channel].label}:</strong> {result.message}</p>
                                     </div>
                                 ))}
-                                {destinationsLocked && <Link href="/dashboard?view=growth-autopilot" className="min-h-11 font-semibold text-blue-900 underline">View posting queue</Link>}
-                                {!destinationsLocked && (scheduling ? <div className="grid gap-3 rounded-lg border border-slate-400 p-3">
-                                    <label className="grid min-w-0 gap-1 font-semibold">Post after<input type="datetime-local" className={field} value={scheduledFor} onChange={(event) => setScheduledFor(event.target.value)} disabled={Boolean(busy)} /></label>
-                                    <p className="text-sm text-slate-700">Uses your device time zone. ORVA queues the post for the next publishing run after this time.</p>
-                                    <button type="button" className={primary} disabled={Boolean(busy) || !selected.length || !scheduledFor} onClick={() => publish(scheduledFor)}>Confirm schedule</button>
-                                    <button type="button" className="min-h-11 font-semibold text-blue-900 underline" disabled={Boolean(busy)} onClick={() => setScheduling(false)}>Back</button>
+                                {destinationsLocked && <Link href="/dashboard?view=growth-autopilot" className="min-h-11 font-semibold text-[var(--accent)] underline">View posting queue</Link>}
+                                {!destinationsLocked && (scheduling ? <div className="grid gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                                    <label className="grid min-w-0 gap-1.5 text-sm font-semibold text-[var(--ink3)]">
+                                        Day (Next 7 Days · IST)
+                                        <select className={field} value={scheduleDay} onChange={(event) => setScheduleDay(event.target.value)} disabled={Boolean(busy)}>
+                                            {weekDays.map((d) => (
+                                                <option key={d.iso} value={d.iso}>{d.label} ({d.dayNum} {d.monthShort})</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                    <div className="grid min-w-0 gap-1.5">
+                                        <span className="text-sm font-semibold text-[var(--ink3)]">Time (12-Hour IST)</span>
+                                        <Time12HourPicker value={scheduleTime} onChange={setScheduleTime} />
+                                    </div>
+                                    <p className="text-xs leading-5 text-[var(--mid)]">All times use Indian Standard Time (IST, 12-hour AM/PM). ORVA queues the post for publishing after this time.</p>
+                                    <button type="button" className={primary} disabled={Boolean(busy) || !selected.length} onClick={() => publish(combineISTDateAnd12HourTime(scheduleDay, scheduleTime))}>Confirm schedule ({format12HourTimeIST(scheduleTime)})</button>
+                                    <button type="button" className="btn-ghost rounded-full" disabled={Boolean(busy)} onClick={() => setScheduling(false)}>Back</button>
                                 </div> : <div className="flex flex-wrap gap-3">
                                     <button type="button" className={`${primary} w-full sm:w-auto`} disabled={Boolean(busy) || !selected.length} onClick={() => publish()}><Send className="h-4 w-4" /> Publish now</button>
-                                    <button type="button" className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-blue-800 px-4 font-bold text-blue-900 disabled:border-slate-400 disabled:text-slate-700 sm:w-auto" disabled={Boolean(busy) || !selected.length} onClick={() => setScheduling(true)}><CalendarDays className="h-4 w-4" /> Schedule post</button>
+                                    <button type="button" className="btn-secondary min-h-12 w-full rounded-full sm:w-auto" disabled={Boolean(busy) || !selected.length} onClick={() => setScheduling(true)}><CalendarDays className="h-4 w-4" /> Schedule post</button>
                                 </div>)}
                             </>}
                         </div>
                     </div>
-                    <p role="status" aria-live="polite" className={busy ? "font-semibold text-blue-900" : "sr-only"}>{busy}</p>
-                    {error && <p role="alert" className="rounded-lg border border-red-700 bg-red-50 p-3 text-red-950">{error}</p>}
+                    <p role="status" aria-live="polite" className={busy ? "font-semibold text-[var(--accent)]" : "sr-only"}>{busy}</p>
+                    {error && <p role="alert" className="rounded-2xl border border-red-300 bg-[var(--danger-bg)] p-3.5 text-sm font-medium text-[var(--danger)]">{error}</p>}
                 </section>
             </DashboardShell>
         </AuthGate>

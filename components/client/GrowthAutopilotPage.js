@@ -1,907 +1,1811 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    AlertTriangle,
     CalendarDays,
     Camera,
+    Check,
     CheckCircle2,
     Clock3,
-    Grid2X2,
+    Edit3,
+    Film,
+    ImagePlus,
+    Layers,
     Loader2,
     PauseCircle,
     PlayCircle,
-    RefreshCcw,
-    Search,
-    Share2,
+    Plus,
+    RefreshCw,
+    Rocket,
+    Send,
+    SlidersHorizontal,
+    Smartphone,
     Sparkles,
     Trash2,
+    Upload,
     Wand2,
 } from "lucide-react";
-import { supabase } from "../../app/lib/supabase";
+import { buildInstagramCaption, productName } from "../../app/lib/inventory";
 import { formatINR } from "../../app/lib/pricing";
-import { formatStableDate, formatStableDateTime, stableDateKey } from "../../app/lib/stableDate";
+import { formatStableDateTime, stableDateKey } from "../../app/lib/stableDate";
+import { getAuthToken } from "../../app/lib/supabase";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
-import { EmptyState, FeedbackMessage, SectionHeading, StatCard } from "../DashboardUI";
+import { EmptyState, FeedbackMessage, StatCard } from "../DashboardUI";
+import {
+    buildNextSevenDaysIST,
+    combineISTDateAnd12HourTime,
+    format12HourTimeIST,
+    istTime12FromIso,
+    Time12HourPicker,
+} from "./ScheduleOnCalendarBox";
 
-const campaignTypes = [
-    { id: "hourly", title: "Hourly Campaign", text: "Start now and publish one post per hour during business hours.", best: "Flash sales and launch days", icon: Clock3, recommended: true },
-    { id: "weekly", title: "Weekly Campaign", text: "Build a full week of posts and promotions from your inventory.", best: "Regular social presence", icon: CalendarDays },
-    { id: "monthly", title: "Monthly Campaign", text: "Prepare a full month of content from your inventory.", best: "Managed clients and planned promotions", icon: Grid2X2 },
+const contentFormats = [
+    { id: "post", label: "Photo Post", hint: "Single product or photo", icon: Camera },
+    { id: "carousel", label: "Carousel", hint: "2 to 10 swipeable slides", icon: Layers },
+    { id: "story", label: "Story", hint: "24h vertical story", icon: Smartphone },
+    { id: "reel", label: "Reel", hint: "Short video reel", icon: Film },
 ];
 
-const goals = [
-    ["mixed", "Mixed Campaign"],
-    ["new_arrivals", "New Arrivals"],
-    ["clear_old_stock", "Clear Old Stock"],
-    ["festival", "Festival Offers"],
-    ["weekend_sale", "Weekend Sale"],
-    ["brand_awareness", "Brand Awareness"],
-    ["best_sellers", "Promote Best Sellers"],
-];
-
-const platforms = [
-    { id: "instagram_post", label: "Instagram Post", badge: "Connected", icon: Camera },
-    { id: "facebook_post", label: "Facebook Page Post", badge: "Connected", icon: Share2 },
-];
-
-const statusClass = {
-    draft: "badge-gray",
-    approved: "badge-blue",
-    scheduled: "badge-warn",
-    published: "badge-green",
-    failed: "badge-red",
-    removed: "badge-gray",
+const formatLabels = {
+    post: "Photo Post",
+    carousel: "Carousel",
+    story: "Story",
+    reel: "Reel",
 };
 
-const destinationLabels = {
-    instagram_post: "Instagram Post",
-    facebook_post: "Facebook Page Post",
-    instagram_story: "Instagram Story",
-    facebook_story: "Facebook Story",
-    instagram_reel: "Instagram Reel",
-    facebook_reel: "Facebook Reel",
-    whatsapp_status: "WhatsApp Status",
-};
-
-const platformPostLabels = {
-    instagram_post: "Instagram",
-    facebook_post: "Facebook Page",
-    instagram_story: "Instagram Story",
-    facebook_story: "Facebook Story",
-    instagram_reel: "Instagram Reel",
-    facebook_reel: "Facebook Reel",
-    whatsapp_status: "WhatsApp Status",
-};
-
-const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-
-const campaignStateCopy = {
-    active: {
-        badge: "Active",
-        title: "This campaign is active",
-        text: "ORVA will publish approved scheduled posts when they are due. You can pause it anytime.",
-        tone: "border-emerald-200 bg-emerald-50 text-emerald-900",
-    },
-    completed: {
-        badge: "Completed",
-        title: "Campaign completed",
-        text: "All posts in this campaign have been published. Create a new campaign when you are ready for the next batch.",
-        tone: "border-emerald-200 bg-emerald-50 text-emerald-900",
-    },
-    paused: {
-        badge: "Paused",
-        title: "This campaign is paused",
-        text: "Scheduled posts are on hold until you resume the campaign.",
-        tone: "border-amber-200 bg-amber-50 text-amber-900",
-    },
-    approved: {
-        badge: "Approved",
-        title: "Campaign approved",
-        text: "Schedule the approved posts when you are ready to start publishing.",
-        tone: "border-blue-200 bg-blue-50 text-blue-900",
-    },
-    generated: {
-        badge: "Needs review",
-        title: "Review your campaign",
-        text: "Approve the posts you like, then schedule the campaign.",
-        tone: "border-slate-200 bg-slate-50 text-slate-900",
-    },
-};
-
-function useToken() {
-    return useCallback(async () => {
-        const { data } = await supabase.auth.getSession();
-        return data.session?.access_token || "";
-    }, []);
+function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read file."));
+        reader.readAsDataURL(file);
+    });
 }
 
-async function readJson(response) {
-    const text = await response.text();
-    if (!text) return {};
-    try {
-        return JSON.parse(text);
-    } catch {
-        return { error: "The server returned an invalid response." };
+function getNextSafeTimeForToday(weekDays) {
+    const candidateTimes = [
+        { hour: 11, minute: "00", period: "AM" },
+        { hour: 1, minute: "00", period: "PM" },
+        { hour: 4, minute: "00", period: "PM" },
+        { hour: 6, minute: "00", period: "PM" },
+        { hour: 8, minute: "00", period: "PM" },
+        { hour: 9, minute: "30", period: "PM" },
+    ];
+    const nowPlus10m = Date.now() + 10 * 60 * 1000;
+    for (const t of candidateTimes) {
+        const iso = combineISTDateAnd12HourTime(weekDays[0].iso, t);
+        if (new Date(iso).getTime() > nowPlus10m) {
+            return { dayIso: weekDays[0].iso, time: t };
+        }
     }
+    return { dayIso: weekDays[1]?.iso || weekDays[0].iso, time: { hour: 11, minute: "00", period: "AM" } };
 }
 
-function productName(product = {}) {
-    return product.product_name || product.name || "Product";
+function buildCampaignAdvisorPlan(products = [], weekDays = [], defaultChannels = ["instagram"]) {
+    const withImages = products.filter((p) => p.cleaned_image_url || p.image_url);
+    const withReels = products.filter((p) => p.reel_video_url);
+    if (!withImages.length && !withReels.length) return [];
+
+    const firstSafe = getNextSafeTimeForToday(weekDays);
+    const startOffset = firstSafe.dayIso === weekDays[0].iso ? 0 : 1;
+    const channels = defaultChannels.length ? [...defaultChannels] : ["instagram"];
+    const canCarousel = withImages.length >= 2;
+
+    const blueprints = [
+        {
+            dayIndex: Math.min(startOffset, 6),
+            time: startOffset === 0 ? firstSafe.time : { hour: 6, minute: "00", period: "PM" },
+            format: "post",
+            advice: "Strong opener: spotlight your hero product to grab feed attention.",
+        },
+        {
+            dayIndex: Math.min(startOffset + 1, 6),
+            time: { hour: 11, minute: "00", period: "AM" },
+            format: canCarousel ? "carousel" : "story",
+            advice: canCarousel
+                ? "Carousels get 2x more saves — let shoppers swipe through multiple items."
+                : "Stories keep your brand top-of-mind with quick taps.",
+        },
+        {
+            dayIndex: Math.min(startOffset + 2, 6),
+            time: { hour: 1, minute: "00", period: "PM" },
+            format: "story",
+            advice: "Midday Story keeps your page active and brings quick DM enquiries.",
+        },
+        {
+            dayIndex: Math.min(startOffset + 3, 6),
+            time: { hour: 7, minute: "00", period: "PM" },
+            format: withReels.length ? "reel" : "post",
+            advice: withReels.length
+                ? "Evening Reels reach new local buyers outside your existing followers."
+                : "Evening Photo Post catches shoppers browsing after work.",
+        },
+        {
+            dayIndex: Math.min(startOffset + 4, 6),
+            time: { hour: 12, minute: "00", period: "PM" },
+            format: canCarousel ? "carousel" : "post",
+            advice: canCarousel
+                ? "Weekend showcase Carousel — group your best products in one swipeable post."
+                : "Consistent product post builds buyer trust.",
+        },
+        {
+            dayIndex: Math.min(startOffset + 5, 6),
+            time: { hour: 6, minute: "00", period: "PM" },
+            format: "story",
+            advice: "Evening Story reminder encourages direct WhatsApp & Instagram orders.",
+        },
+    ];
+
+    // Deduplicate days if startOffset pushed two slots onto day 6
+    const usedDays = new Set();
+    const slots = [];
+    blueprints.forEach((bp, idx) => {
+        let dayIdx = bp.dayIndex;
+        while (usedDays.has(dayIdx) && dayIdx < weekDays.length - 1) dayIdx += 1;
+        if (usedDays.has(dayIdx)) return;
+        usedDays.add(dayIdx);
+
+        const day = weekDays[dayIdx] || weekDays[0];
+        let pickedProducts = [];
+        let caption = "";
+
+        if (bp.format === "carousel" && withImages.length >= 2) {
+            const count = Math.min(4, withImages.length);
+            for (let i = 0; i < count; i += 1) {
+                pickedProducts.push(withImages[(idx + i) % withImages.length]);
+            }
+            // Deduplicate just in case
+            pickedProducts = pickedProducts.filter((p, i, arr) => arr.findIndex((x) => x.id === p.id) === i);
+            caption = `Swipe through our customer favourites: ${pickedProducts.map((p) => productName(p)).join(", ")} ✨\n\nDM us to order today!`;
+        } else if (bp.format === "reel" && withReels.length) {
+            const prod = withReels[idx % withReels.length];
+            pickedProducts = [prod];
+            caption = buildInstagramCaption(prod);
+        } else {
+            const prod = withImages[idx % withImages.length];
+            if (!prod) return;
+            pickedProducts = [prod];
+            caption = bp.format === "story"
+                ? `${productName(prod)} — ${formatINR(prod.price || 0)}. DM to order!`
+                : buildInstagramCaption(prod);
+        }
+
+        slots.push({
+            slotId: `adv-${idx}-${Date.now()}`,
+            enabled: true,
+            format: bp.format,
+            advice: bp.advice,
+            dayIso: day.iso,
+            time: { ...bp.time },
+            channels: [...channels],
+            productIds: pickedProducts.map((p) => p.id),
+            caption,
+        });
+    });
+
+    return slots;
 }
 
-function productImage(product = {}) {
-    return product.cleaned_image_url || product.image_url || "";
-}
+function groupCalendarItems(rawItems = []) {
+    const map = new Map();
+    const groups = [];
 
-function productStock(product = {}) {
-    return Number(product.stock ?? product.stock_quantity ?? 0);
-}
+    rawItems.forEach((item) => {
+        const timeBucket = item.scheduled_for ? String(item.scheduled_for).slice(0, 16) : "";
+        const key = item.groupId
+            ? `grp:${item.groupId}`
+            : `auto:${item.format || "post"}:${(item.title || "").trim().toLowerCase()}:${timeBucket}`;
 
-function todayISO() {
-    return new Date().toISOString().slice(0, 10);
-}
+        if (!map.has(key)) {
+            const group = {
+                key,
+                primary: item,
+                rows: [item],
+            };
+            map.set(key, group);
+            groups.push(group);
+        } else {
+            const group = map.get(key);
+            // Avoid merging two identical-channel items into one group unless they actually share a groupId
+            const sameChannelExists = group.rows.some((r) => r.channel === item.channel);
+            if (!sameChannelExists || item.groupId) {
+                group.rows.push(item);
+            } else {
+                const uniqueKey = `${key}:${item.id}`;
+                const solo = { key: uniqueKey, primary: item, rows: [item] };
+                map.set(uniqueKey, solo);
+                groups.push(solo);
+            }
+        }
+    });
 
-function currentTimeHHMM() {
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-}
+    return groups.map((group) => {
+        const rows = group.rows;
+        const allPublished = rows.every((r) => r.status === "published");
+        const anyPublished = rows.some((r) => r.status === "published");
+        const anyFailed = rows.some((r) => r.status === "failed");
+        const pendingRows = rows.filter((r) => r.status !== "published");
+        const primary = pendingRows[0] || rows[0];
+        const latestPublishedAt = rows
+            .filter((r) => r.status === "published")
+            .map((r) => r.published_at || r.scheduled_for)
+            .sort()
+            .pop();
 
-function addDaysISO(days) {
-    const date = new Date();
-    date.setDate(date.getDate() + days);
-    return date.toISOString().slice(0, 10);
-}
-
-function scheduledLabelFor(item = {}) {
-    const value = item.status === "published"
-        ? item.published_at || item.updated_at || item.scheduled_at
-        : item.scheduled_at;
-    const formatted = formatStableDateTime(value);
-    if (!formatted || formatted === "-") return item.status === "published" ? "Posted time unavailable" : "Schedule time pending";
-    if (item.status === "published") return `Posted at ${formatted}`;
-    if (item.status === "failed") return `Was scheduled for ${formatted}`;
-    if (item.status === "scheduled") return `Will post at ${formatted}`;
-    if (item.status === "approved") return `Ready to schedule for ${formatted}`;
-    return `Planned for ${formatted}`;
-}
-
-function scheduledTimeOnly(value) {
-    const formatted = formatStableDateTime(value);
-    if (!formatted || formatted === "-") return "-";
-    const [, time = formatted] = formatted.split(", ");
-    return time;
-}
-
-function scheduledDateOnly(value) {
-    return formatStableDate(value) || "Date pending";
-}
-
-function toDatetimeLocalIST(value) {
-    if (!value) return "";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    const ist = new Date(date.getTime() + IST_OFFSET_MS);
-    return [
-        ist.getUTCFullYear(),
-        String(ist.getUTCMonth() + 1).padStart(2, "0"),
-        String(ist.getUTCDate()).padStart(2, "0"),
-    ].join("-") + `T${String(ist.getUTCHours()).padStart(2, "0")}:${String(ist.getUTCMinutes()).padStart(2, "0")}`;
-}
-
-function datetimeLocalToIST(value = "") {
-    const text = String(value || "").trim();
-    if (!text) return null;
-    return `${text.length === 16 ? `${text}:00` : text}.000+05:30`;
-}
-
-function sortedCampaignItems(items = []) {
-    return (items || [])
-        .filter((item) => item.status !== "removed")
-        .sort((a, b) => String(a.scheduled_at || a.created_at || "").localeCompare(String(b.scheduled_at || b.created_at || "")));
-}
-
-function normalizedStatus(item = {}) {
-    return String(item.status || "").trim().toLowerCase();
-}
-
-function hasAllPublishedCampaignItems(campaign = {}) {
-    const visibleItems = (campaign.campaign_items || []).filter((item) => normalizedStatus(item) !== "removed");
-    const statuses = visibleItems.map(normalizedStatus);
-    const hasPostedItems = statuses.some((status) => ["published", "posted"].includes(status));
-    const hasUnfinishedItems = statuses.some((status) => ["draft", "approved", "scheduled"].includes(status));
-    return visibleItems.length > 0 && hasPostedItems && !hasUnfinishedItems;
-}
-
-function hasActionableCampaignItems(items = []) {
-    return (items || []).some((item) => ["draft", "approved", "scheduled"].includes(normalizedStatus(item)));
-}
-
-function hasPostedCampaignItems(items = []) {
-    return (items || []).some((item) => ["published", "posted"].includes(normalizedStatus(item)));
-}
-
-function campaignEffectiveStatus(campaign = {}) {
-    if (campaign?.status === "completed" || hasAllPublishedCampaignItems(campaign)) return "completed";
-    return campaign?.status || "draft";
-}
-
-function chooseDefaultCampaign(campaigns = []) {
-    return campaigns.find((item) => campaignEffectiveStatus(item) === "active")
-        || campaigns.find((item) => campaignEffectiveStatus(item) === "scheduled")
-        || campaigns.find((item) => campaignEffectiveStatus(item) === "generated")
-        || campaigns.find((item) => campaignEffectiveStatus(item) === "approved")
-        || campaigns[0]
-        || null;
+        return {
+            key: group.key,
+            primary,
+            rows,
+            pendingRows,
+            allPublished,
+            anyPublished,
+            anyFailed,
+            latestPublishedAt,
+            allIds: rows.map((r) => r.id),
+            pendingIds: pendingRows.map((r) => r.id),
+        };
+    });
 }
 
 export function GrowthAutopilotPage() {
-    const getToken = useToken();
+    const weekDays = useMemo(() => buildNextSevenDaysIST(), []);
     const [loading, setLoading] = useState(true);
-    const [working, setWorking] = useState("");
-    const [message, setMessage] = useState({ type: "", text: "" });
     const [products, setProducts] = useState([]);
-    const [campaigns, setCampaigns] = useState([]);
-    const [campaign, setCampaign] = useState(null);
+    const [connections, setConnections] = useState([]);
     const [items, setItems] = useState([]);
-    const [health, setHealth] = useState({ score: 0, recommendations: [] });
-    const [step, setStep] = useState(1);
-    const [viewMode, setViewMode] = useState("calendar");
-    const [selectionMode, setSelectionMode] = useState("manual");
-    const [query, setQuery] = useState("");
-    const [selectedProductIds, setSelectedProductIds] = useState([]);
-    const [previewItem, setPreviewItem] = useState(null);
-    const [deleteConfirm, setDeleteConfirm] = useState(false);
-    const [form, setForm] = useState({
-        campaignType: "hourly",
-        name: "Today Growth Sprint",
-        startDate: todayISO(),
-        endDate: todayISO(),
-        postingWindowStart: currentTimeHHMM(),
-        postingWindowEnd: "20:00",
-        goal: "mixed",
-        approvalMode: "auto_post_approved",
-        selectedPlatforms: ["instagram_post", "facebook_post"],
-        settings: { postsPerWeek: 7, storiesPerWeek: 3, reelsPerWeek: 2, postsPerDay: 8, postsPerMonth: 20, storiesPerMonth: 8, reelsPerMonth: 4 },
-    });
+    const [automationPaused, setAutomationPaused] = useState(false);
 
-    const load = useCallback(async () => {
+    // Planner Mode: "advisor" (Campaign Advisor) vs "manual" (Pick everything yourself)
+    const [plannerMode, setPlannerMode] = useState("advisor");
+    const [plannerOpen, setPlannerOpen] = useState(true);
+
+    // Schedule List filters
+    const [selectedDateView, setSelectedDateView] = useState("all");
+    const [statusFilter, setStatusFilter] = useState("all"); // "all" | "upcoming" | "published"
+
+    // Campaign Advisor editable state
+    const [advisorSlots, setAdvisorSlots] = useState([]);
+    const [advisorInitialized, setAdvisorInitialized] = useState(false);
+    const [editingSlotId, setEditingSlotId] = useState("");
+    const [startingCampaign, setStartingCampaign] = useState(false);
+
+    // Manual Composer state (12-hour IST)
+    const [format, setFormat] = useState("post");
+    const [selectedProducts, setSelectedProducts] = useState([]);
+    const [uploadedSlides, setUploadedSlides] = useState([]);
+    const [scheduleDay, setScheduleDay] = useState(weekDays[0].iso);
+    const [scheduleTime, setScheduleTime] = useState({ hour: 6, minute: "00", period: "PM" });
+    const [selectedChannels, setSelectedChannels] = useState(["instagram"]);
+    const [channelsInitialized, setChannelsInitialized] = useState(false);
+    const [caption, setCaption] = useState("");
+    const [scheduling, setScheduling] = useState(false);
+    const [uploadingVideo, setUploadingVideo] = useState(false);
+
+    // Guard refs against double submits
+    const submitLockRef = useRef(false);
+    const campaignLockRef = useRef(false);
+
+    // Item-level actions
+    const [busyAction, setBusyAction] = useState("");
+    const [rescheduleKey, setRescheduleKey] = useState("");
+    const [rescheduleDay, setRescheduleDay] = useState(weekDays[1]?.iso || weekDays[0].iso);
+    const [rescheduleTime, setRescheduleTime] = useState({ hour: 11, minute: "00", period: "AM" });
+    const [message, setMessage] = useState({ type: "", text: "" });
+
+    const loadCalendar = useCallback(async () => {
         setLoading(true);
-        setMessage({ type: "", text: "" });
-        const token = await getToken();
-        const [inventoryResponse, campaignsResponse] = await Promise.all([
-            fetch("/api/inventory", { headers: { Authorization: `Bearer ${token}` } }),
-            fetch("/api/campaigns", { headers: { Authorization: `Bearer ${token}` } }),
-        ]);
-        const inventory = await readJson(inventoryResponse);
-        const campaignList = await readJson(campaignsResponse);
-        if (!inventoryResponse.ok) setMessage({ type: "error", text: inventory.error || "Could not load products." });
-        if (!campaignsResponse.ok) setMessage({ type: "error", text: campaignList.error || "Could not load campaigns." });
-        setProducts(inventory.products || []);
-        setCampaigns(campaignList.campaigns || []);
-        const selected = chooseDefaultCampaign(campaignList.campaigns || []);
-        if (selected) {
-            setCampaign(selected);
-            setItems(sortedCampaignItems(selected.campaign_items || []));
-            setHealth({ score: selected.health_score || 0, recommendations: [] });
-            setStep(4);
-            setViewMode(selected.campaign_type === "hourly" ? "list" : "calendar");
-        }
-        setLoading(false);
-    }, [getToken]);
-
-    useEffect(() => { queueMicrotask(load); }, [load]);
-
-    const stats = useMemo(() => {
-        const all = items || [];
-        return [
-            { label: "Drafts", value: all.filter((item) => item.status === "draft").length, icon: Sparkles, accent: "bg-slate-500" },
-            { label: "Scheduled", value: all.filter((item) => item.status === "scheduled").length, icon: CalendarDays, accent: "bg-amber-500" },
-            { label: "Approved", value: all.filter((item) => item.status === "approved").length, icon: CheckCircle2, accent: "bg-blue-500" },
-            { label: "Published", value: all.filter((item) => item.status === "published").length, icon: CheckCircle2, accent: "bg-emerald-500" },
-        ];
-    }, [items]);
-
-    const filteredProducts = useMemo(() => {
-        const text = query.toLowerCase();
-        return products.filter((product) => {
-            if (!text) return true;
-            return [productName(product), product.category, product.product_code, product.sku].join(" ").toLowerCase().includes(text);
-        });
-    }, [products, query]);
-
-    const groupedItems = useMemo(() => {
-        return items.reduce((acc, item) => {
-            const key = stableDateKey(item.scheduled_at) || "Unscheduled";
-            acc[key] = acc[key] || [];
-            acc[key].push(item);
-            return acc;
-        }, {});
-    }, [items]);
-
-    const allCampaignItemsPublished = useMemo(() => {
-        return hasAllPublishedCampaignItems({ campaign_items: items || [] });
-    }, [items]);
-    const campaignHasActionableItems = useMemo(() => hasActionableCampaignItems(items), [items]);
-    const campaignHasPostedItems = useMemo(() => hasPostedCampaignItems(items), [items]);
-
-    useEffect(() => {
-        if (!campaign?.id || campaign.status === "completed" || !allCampaignItemsPublished) return;
-        setCampaign((current) => current?.id === campaign.id ? { ...current, status: "completed" } : current);
-        setCampaigns((current) => current.map((row) => row.id === campaign.id ? { ...row, status: "completed", campaign_items: items } : row));
-    }, [allCampaignItemsPublished, campaign?.id, campaign?.status, items]);
-
-    function updateForm(patch) {
-        setForm((current) => ({ ...current, ...patch }));
-    }
-
-    function toggleProduct(productId) {
-        setSelectedProductIds((current) => current.includes(productId) ? current.filter((id) => id !== productId) : [...current, productId]);
-    }
-
-    function togglePlatform(platformId) {
-        setForm((current) => {
-            const exists = current.selectedPlatforms.includes(platformId);
-            const selectedPlatforms = exists ? current.selectedPlatforms.filter((id) => id !== platformId) : [...current.selectedPlatforms, platformId];
-            return { ...current, selectedPlatforms: selectedPlatforms.length ? selectedPlatforms : current.selectedPlatforms };
-        });
-    }
-
-    function createNewCampaign() {
-        setCampaign(null);
-        setItems([]);
-        setHealth({ score: 0, recommendations: [] });
-        setSelectedProductIds([]);
-        setPreviewItem(null);
-        setDeleteConfirm(false);
-        setWorking("");
-        setMessage({ type: "", text: "" });
-        setStep(1);
-        setViewMode("calendar");
-    }
-
-    const api = useCallback(async (path, options = {}) => {
-        const token = await getToken();
-        const response = await fetch(path, {
-            ...options,
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${token}`,
-                ...(options.headers || {}),
-            },
-        });
-        const result = await readJson(response);
-        if (!response.ok) throw new Error(result.error || "Request failed.");
-        return result;
-    }, [getToken]);
-
-    async function generateCampaign() {
-        setWorking("generate");
-        setMessage({ type: "", text: "" });
         try {
-            const created = await api("/api/campaigns/create", {
-                method: "POST",
-                body: JSON.stringify(form),
+            const token = await getAuthToken();
+            const response = await fetch("/api/growth-autopilot", {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
             });
-            const generated = await api("/api/campaigns/generate", {
-                method: "POST",
-                body: JSON.stringify({
-                    campaignId: created.campaign.id,
-                    productIds: selectionMode === "manual" ? selectedProductIds : [],
-                    smartSelection: selectionMode === "smart" ? { mode: "balanced_mix" } : null,
-                }),
-            });
-            setCampaign(generated.campaign);
-            setItems(generated.items || []);
-            setHealth(generated.health || { score: 0, recommendations: [] });
-            setStep(4);
-            setViewMode(form.campaignType === "hourly" ? "list" : "calendar");
-            setMessage({ type: "success", text: generated.message || "Campaign generated." });
-        } catch (error) {
-            setMessage({ type: "error", text: error.message });
-        } finally {
-            setWorking("");
-        }
-    }
-
-    const loadCampaign = useCallback(async (campaignId, options = {}) => {
-        if (!campaignId) {
-            setMessage({ type: "error", text: "Campaign id is missing. Refresh the page and try again." });
-            return;
-        }
-        if (!options.silent) setWorking(`load:${campaignId}`);
-        try {
-            const result = await api(`/api/campaigns/${encodeURIComponent(campaignId)}`);
-            setCampaign(result.campaign);
-            setDeleteConfirm(false);
-            setItems(sortedCampaignItems(result.items || []));
-            setCampaigns((current) => current.map((row) => row.id === result.campaign?.id
-                ? { ...row, ...result.campaign, campaign_items: sortedCampaignItems(result.items || []) }
-                : row));
-            setHealth(result.health || { score: result.campaign?.health_score || 0, recommendations: [] });
-            setStep(4);
-            setViewMode(result.campaign?.campaign_type === "hourly" ? "list" : "calendar");
-        } catch (error) {
-            if (!options.silent) setMessage({ type: "error", text: error.message });
-        } finally {
-            if (!options.silent) setWorking("");
-        }
-    }, [api]);
-
-    async function itemAction(item, action, patch = {}) {
-        setWorking(`${action}:${item.id}`);
-        try {
-            let result;
-            if (action === "approve") result = await api(`/api/campaign-items/${item.id}/approve`, { method: "POST", body: "{}" });
-            if (action === "regenerate") result = await api(`/api/campaign-items/${item.id}/regenerate`, { method: "POST", body: "{}" });
-            if (action === "edit") result = await api(`/api/campaign-items/${item.id}`, { method: "PATCH", body: JSON.stringify(patch) });
-            if (result?.item) {
-                setItems((current) => current.map((row) => row.id === result.item.id ? result.item : row));
-                setPreviewItem(result.item);
-            }
-            setMessage({ type: "success", text: result?.message || "Updated." });
-        } catch (error) {
-            setMessage({ type: "error", text: error.message });
-        } finally {
-            setWorking("");
-        }
-    }
-
-    async function campaignAction(action) {
-        if (!campaign?.id) {
-            setMessage({ type: "error", text: "Campaign id is missing. Refresh the page and try again." });
-            return;
-        }
-        if (action === "delete" && !deleteConfirm) {
-            setDeleteConfirm(true);
-            setMessage({ type: "info", text: "Click Confirm Delete to remove this campaign and its scheduled posts." });
-            return;
-        }
-        setWorking(action);
-        try {
-            const campaignId = encodeURIComponent(campaign.id);
-            const path = action === "delete"
-                ? `/api/campaigns/${campaignId}`
-                : action === "approveAll"
-                ? `/api/campaigns/${campaignId}/approve-all`
-                : action === "schedule"
-                    ? `/api/campaigns/${campaignId}/schedule-approved`
-                    : action === "pause"
-                        ? `/api/campaigns/${campaignId}/pause`
-                        : `/api/campaigns/${campaignId}/resume`;
-            const result = await api(path, action === "delete" ? { method: "DELETE" } : { method: "POST", body: "{}" });
-            if (action === "delete") {
-                const remaining = campaigns.filter((row) => row.id !== campaign.id);
-                const nextCampaign = chooseDefaultCampaign(remaining);
-                setCampaigns(remaining);
-                setCampaign(nextCampaign);
-                setItems(sortedCampaignItems(nextCampaign?.campaign_items || []));
-                setHealth({ score: nextCampaign?.health_score || 0, recommendations: [] });
-                setDeleteConfirm(false);
-                if (!nextCampaign) setStep(1);
-                setMessage({ type: "success", text: result.message || "Campaign deleted." });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                setMessage({ type: "error", text: data.error || "Could not load Weekly Calendar." });
                 return;
             }
-            if (result.items) setItems((current) => current.map((item) => result.items.find((row) => row.id === item.id) || item));
-            if (result.campaign) {
-                setCampaign(result.campaign);
-                setCampaigns((current) => current.map((row) => row.id === result.campaign.id
-                    ? { ...row, ...result.campaign, campaign_items: result.items || row.campaign_items }
-                    : row));
-            }
-            if (action === "approveAll") setItems((current) => current.map((item) => item.status === "draft" ? { ...item, status: "approved" } : item));
-            if (action === "schedule") setItems((current) => current.map((item) => item.status === "approved" ? { ...item, status: "scheduled" } : item));
-            setDeleteConfirm(false);
-            setMessage({ type: "success", text: result.message || "Campaign updated." });
-        } catch (error) {
-            setMessage({ type: "error", text: error.message });
-        } finally {
-            setWorking("");
-        }
-    }
+            const loadedProducts = data.products || [];
+            const loadedConns = data.connections || [];
+            setProducts(loadedProducts);
+            setConnections(loadedConns);
+            setItems(data.items || []);
+            setAutomationPaused(Boolean(data.automationPaused));
 
-    async function startCampaignNow() {
-        if (!campaign?.id) {
-            setMessage({ type: "error", text: "Campaign id is missing. Refresh the page and try again." });
-            return;
-        }
-        setWorking("startNow");
-        try {
-            const campaignId = encodeURIComponent(campaign.id);
-            await api(`/api/campaigns/${campaignId}/approve-all`, { method: "POST", body: "{}" });
-            const result = await api(`/api/campaigns/${campaignId}/schedule-approved`, { method: "POST", body: "{}" });
-            if (result.campaign) setCampaign(result.campaign);
-            if (result.items) setItems(sortedCampaignItems(result.items));
-            if (result.campaign) {
-                setCampaigns((current) => current.map((row) => row.id === result.campaign.id
-                    ? { ...row, ...result.campaign, campaign_items: sortedCampaignItems(result.items || []) }
-                    : row));
-            }
-            setViewMode("list");
-            setDeleteConfirm(false);
-            setMessage({ type: result.failed ? "error" : "success", text: result.message || "Campaign started. Due posts will publish now." });
-        } catch (error) {
-            setMessage({ type: "error", text: error.message });
-        } finally {
-            setWorking("");
-        }
-    }
+            const hasIg = loadedConns.some((c) => c.channel === "instagram" && c.status === "connected");
+            const hasFb = loadedConns.some((c) => c.channel === "facebook" && c.status === "connected");
+            // Default to ONLY 1 connected channel (prefer Instagram) so users never get surprised by duplicate dual-channel entries unless they explicitly pick both
+            const smartDefault = hasIg ? ["instagram"] : hasFb ? ["facebook"] : ["instagram"];
 
-    const publishDuePosts = useCallback(async (campaignId, options = {}) => {
-        if (!campaignId) return;
-        try {
-            const result = await api("/api/campaign-items/publish-due", {
-                method: "POST",
-                body: JSON.stringify({ campaignId, limit: 10 }),
-            });
-            if (result.published || result.failed) {
-                await loadCampaign(campaignId, { silent: true });
-                if (!options.silent) {
-                    const failedText = result.failed ? ` ${result.failed} post${result.failed === 1 ? "" : "s"} failed.` : "";
-                    setMessage({ type: result.failed ? "error" : "success", text: `${result.published} due post${result.published === 1 ? "" : "s"} published.${failedText}` });
+            setChannelsInitialized((alreadyInit) => {
+                if (!alreadyInit) {
+                    setSelectedChannels(smartDefault);
                 }
-            }
-        } catch (error) {
-            if (!options.silent) setMessage({ type: "error", text: error.message });
-        }
-    }, [api, loadCampaign]);
+                return true;
+            });
 
-    const campaignIsCompleted = campaign?.status === "completed" || allCampaignItemsPublished || (campaignHasPostedItems && !campaignHasActionableItems);
-    const effectiveCampaignStatus = campaignIsCompleted ? "completed" : campaign?.status;
-    const campaignState = campaignStateCopy[effectiveCampaignStatus] || {
-        badge: campaign?.status || "Draft",
-        title: "Campaign is being prepared",
-        text: "Generate, review, and approve posts before scheduling.",
-        tone: "border-slate-200 bg-slate-50 text-slate-900",
-    };
-    const campaignIsActive = campaign?.status === "active" && !campaignIsCompleted;
-    const campaignIsPaused = campaign?.status === "paused" && !campaignIsCompleted;
+            setAdvisorInitialized((alreadyInit) => {
+                if (!alreadyInit && loadedProducts.length > 0) {
+                    setAdvisorSlots(buildCampaignAdvisorPlan(loadedProducts, weekDays, smartDefault));
+                    return true;
+                }
+                return alreadyInit;
+            });
+        } finally {
+            setLoading(false);
+        }
+    }, [weekDays]);
 
     useEffect(() => {
-        if (!campaignIsActive || campaignIsCompleted || !campaign?.id) return undefined;
-        publishDuePosts(campaign.id, { silent: true });
-        const interval = window.setInterval(() => {
-            publishDuePosts(campaign.id, { silent: true });
-            loadCampaign(campaign.id, { silent: true });
-        }, 60000);
-        return () => window.clearInterval(interval);
-    }, [campaignIsActive, campaignIsCompleted, campaign?.id, loadCampaign, publishDuePosts]);
+        queueMicrotask(loadCalendar);
+    }, [loadCalendar]);
+
+    const igConnected = connections.some((c) => c.channel === "instagram" && c.status === "connected");
+    const fbConnected = connections.some((c) => c.channel === "facebook" && c.status === "connected");
+
+    const productsById = useMemo(() => {
+        const map = new Map();
+        products.forEach((p) => map.set(p.id, p));
+        return map;
+    }, [products]);
+
+    const groupedCards = useMemo(() => groupCalendarItems(items), [items]);
+
+    // Separate cleanly into Upcoming Scheduled vs Already Published (Last 7 Days)
+    const upcomingCards = useMemo(
+        () => groupedCards.filter((g) => !g.allPublished),
+        [groupedCards]
+    );
+
+    const publishedCards = useMemo(
+        () => groupedCards
+            .filter((g) => g.allPublished)
+            .sort((a, b) => new Date(b.latestPublishedAt || 0).getTime() - new Date(a.latestPublishedAt || 0).getTime()),
+        [groupedCards]
+    );
+
+    const dayCounts = useMemo(() => {
+        const counts = {};
+        weekDays.forEach((d) => { counts[d.iso] = 0; });
+        upcomingCards.forEach((card) => {
+            const key = stableDateKey(card.primary.scheduled_for);
+            if (key in counts) counts[key] += 1;
+        });
+        return counts;
+    }, [upcomingCards, weekDays]);
+
+    const filteredUpcoming = useMemo(() => {
+        if (selectedDateView === "all") return upcomingCards;
+        return upcomingCards.filter((card) => stableDateKey(card.primary.scheduled_for) === selectedDateView);
+    }, [upcomingCards, selectedDateView]);
+
+    const filteredPublished = useMemo(() => {
+        if (selectedDateView === "all") return publishedCards;
+        return publishedCards.filter((card) =>
+            stableDateKey(card.latestPublishedAt || card.primary.scheduled_for) === selectedDateView
+        );
+    }, [publishedCards, selectedDateView]);
+
+    const stats = useMemo(() => {
+        const scheduledCount = upcomingCards.length;
+        const publishedCount = publishedCards.length;
+        const daysPlanned = Object.values(dayCounts).filter((c) => c > 0).length;
+        return { scheduledCount, publishedCount, daysPlanned };
+    }, [dayCounts, upcomingCards.length, publishedCards.length]);
+
+    // --- Campaign Advisor helpers ---
+    const regenerateAdvisor = () => {
+        const defaultCh = selectedChannels.length ? selectedChannels : ["instagram"];
+        setAdvisorSlots(buildCampaignAdvisorPlan(products, weekDays, defaultCh));
+        setEditingSlotId("");
+        setMessage({ type: "info", text: "Fresh 7-day campaign suggestions ready! Edit any slot below and click Start Campaign when ready." });
+    };
+
+    const updateAdvisorSlot = (slotId, patch) => {
+        setAdvisorSlots((current) =>
+            current.map((slot) => (slot.slotId === slotId ? { ...slot, ...patch } : slot))
+        );
+    };
+
+    const toggleAdvisorSlotProduct = (slot, product) => {
+        if (slot.format === "carousel") {
+            const exists = slot.productIds.includes(product.id);
+            const nextIds = exists
+                ? slot.productIds.filter((id) => id !== product.id)
+                : slot.productIds.length < 10
+                    ? [...slot.productIds, product.id]
+                    : slot.productIds;
+            const nextNames = nextIds.map((id) => productName(productsById.get(id) || {})).filter(Boolean);
+            updateAdvisorSlot(slot.slotId, {
+                productIds: nextIds,
+                caption: nextNames.length
+                    ? `Swipe through our picks: ${nextNames.slice(0, 4).join(", ")} ✨\n\nDM to order!`
+                    : slot.caption,
+            });
+            return;
+        }
+        updateAdvisorSlot(slot.slotId, {
+            productIds: [product.id],
+            caption: slot.format === "story"
+                ? `${productName(product)} — ${formatINR(product.price || 0)}. DM to order!`
+                : buildInstagramCaption(product),
+        });
+    };
+
+    const addCustomAdvisorSlot = () => {
+        const firstImgProd = products.find((p) => p.cleaned_image_url || p.image_url);
+        const day = weekDays[Math.min(advisorSlots.length, weekDays.length - 1)] || weekDays[0];
+        const newId = `adv-custom-${Date.now()}`;
+        const newSlot = {
+            slotId: newId,
+            enabled: true,
+            format: "post",
+            advice: "Custom slot added by you — pick any format, product, day & 12-hour IST time.",
+            dayIso: day.iso,
+            time: { hour: 6, minute: "00", period: "PM" },
+            channels: selectedChannels.length ? [...selectedChannels] : ["instagram"],
+            productIds: firstImgProd ? [firstImgProd.id] : [],
+            caption: firstImgProd ? buildInstagramCaption(firstImgProd) : "",
+        };
+        setAdvisorSlots((current) => [...current, newSlot]);
+        setEditingSlotId(newId);
+    };
+
+    const applyChannelsToAllAdvisorSlots = (ch) => {
+        setAdvisorSlots((current) =>
+            current.map((slot) => {
+                const has = slot.channels.includes(ch);
+                const next = has ? slot.channels.filter((x) => x !== ch) : [...slot.channels, ch];
+                return { ...slot, channels: next.length ? next : [ch] };
+            })
+        );
+    };
+
+    const handleStartAdvisorCampaign = async () => {
+        if (campaignLockRef.current) return;
+        setMessage({ type: "", text: "" });
+        const activeSlots = advisorSlots.filter((s) => s.enabled);
+        if (!activeSlots.length) {
+            setMessage({ type: "error", text: "Enable at least 1 post in the Campaign Advisor before starting." });
+            return;
+        }
+
+        const payloadSlots = [];
+        for (let idx = 0; idx < activeSlots.length; idx += 1) {
+            const slot = activeSlots[idx];
+            const scheduledIso = combineISTDateAnd12HourTime(slot.dayIso, slot.time);
+            if (!scheduledIso || new Date(scheduledIso).getTime() <= Date.now()) {
+                setMessage({
+                    type: "error",
+                    text: `Slot ${idx + 1} has a time in the past. Please choose a future 12-hour IST time.`,
+                });
+                setEditingSlotId(slot.slotId);
+                return;
+            }
+            if (!slot.channels.length) {
+                setMessage({ type: "error", text: `Slot ${idx + 1}: choose Instagram, Facebook Page, or both.` });
+                setEditingSlotId(slot.slotId);
+                return;
+            }
+
+            const slotProducts = slot.productIds.map((id) => productsById.get(id)).filter(Boolean);
+            const imgUrls = slotProducts.map((p) => p.cleaned_image_url || p.image_url).filter(Boolean);
+
+            if (slot.format === "carousel" && imgUrls.length < 2) {
+                setMessage({ type: "error", text: `Slot ${idx + 1} is a Carousel — please pick at least 2 products or switch its format to Photo Post.` });
+                setEditingSlotId(slot.slotId);
+                return;
+            }
+            if (slot.format === "reel" && !slotProducts[0]?.reel_video_url) {
+                setMessage({ type: "error", text: `Slot ${idx + 1} is a Reel — pick a product with a reel video or change its format.` });
+                setEditingSlotId(slot.slotId);
+                return;
+            }
+            if (slot.format !== "reel" && !imgUrls.length) {
+                setMessage({ type: "error", text: `Slot ${idx + 1}: select at least 1 product.` });
+                setEditingSlotId(slot.slotId);
+                return;
+            }
+
+            const title = slot.format === "carousel"
+                ? `${productName(slotProducts[0])} + ${imgUrls.length - 1} more`
+                : productName(slotProducts[0] || {});
+
+            payloadSlots.push({
+                format: slot.format,
+                title,
+                caption: slot.caption.trim(),
+                mediaUrl: slot.format === "reel" ? slotProducts[0].reel_video_url : imgUrls[0],
+                slideUrls: slot.format === "carousel" ? imgUrls : [],
+                mediaKind: slot.format === "reel" ? "video" : "image",
+                productId: slotProducts[0]?.id || null,
+                productIds: slotProducts.map((p) => p.id),
+                price: Number(slotProducts[0]?.price || 0),
+                channels: slot.channels,
+                scheduledFor: scheduledIso,
+                advisorNote: slot.advice,
+            });
+        }
+
+        campaignLockRef.current = true;
+        setStartingCampaign(true);
+        try {
+            const token = await getAuthToken();
+            const response = await fetch("/api/growth-autopilot", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ action: "schedule_campaign", slots: payloadSlots }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                setMessage({ type: "error", text: data.error || "Could not start campaign." });
+                return;
+            }
+            setEditingSlotId("");
+            setSelectedDateView("all");
+            setStatusFilter("upcoming");
+            setMessage({ type: "success", text: data.message || "Campaign started on your 7-day calendar!" });
+            await loadCalendar();
+        } finally {
+            campaignLockRef.current = false;
+            setStartingCampaign(false);
+        }
+    };
+
+    // --- Manual Composer helpers ---
+    const handleSelectFormat = (nextFormat) => {
+        setFormat(nextFormat);
+        setSelectedProducts([]);
+        setUploadedSlides([]);
+        setCaption("");
+        setMessage({ type: "", text: "" });
+    };
+
+    const toggleProductSelection = (product) => {
+        setMessage({ type: "", text: "" });
+        if (format === "carousel") {
+            setSelectedProducts((current) => {
+                const exists = current.some((p) => p.id === product.id);
+                const next = exists
+                    ? current.filter((p) => p.id !== product.id)
+                    : current.length < 10
+                        ? [...current, product]
+                        : current;
+                if (next.length && !caption.trim()) {
+                    setCaption(`Swipe through our top picks: ${next.slice(0, 4).map((p) => productName(p)).join(", ")} ✨\n\nDM to order!`);
+                }
+                return next;
+            });
+            return;
+        }
+
+        // Single selection for Photo Post, Story, or Reel (tapping the selected one deselects it)
+        setSelectedProducts((current) => {
+            if (current.length === 1 && current[0].id === product.id) {
+                return [];
+            }
+            return [product];
+        });
+        setUploadedSlides([]);
+        setCaption(buildInstagramCaption(product));
+    };
+
+    const handleUploadMedia = async (event) => {
+        const files = Array.from(event.target.files || []);
+        event.target.value = "";
+        if (!files.length) return;
+        setMessage({ type: "", text: "" });
+
+        if (format === "reel" || (format === "story" && files[0].type.startsWith("video/"))) {
+            const videoFile = files[0];
+            setUploadingVideo(true);
+            try {
+                const token = await getAuthToken();
+                const formData = new FormData();
+                formData.append("file", videoFile);
+                formData.append("label", `calendar-${format}`);
+                const res = await fetch("/api/reels/upload-video", {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${token}` },
+                    body: formData,
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data.url) {
+                    setMessage({ type: "error", text: data.error || "Could not upload video." });
+                    return;
+                }
+                setUploadedSlides([{ url: data.url, name: videoFile.name.replace(/\.[^.]+$/, ""), kind: "video" }]);
+                setSelectedProducts([]);
+                setMessage({ type: "success", text: "Video uploaded and ready to schedule!" });
+            } finally {
+                setUploadingVideo(false);
+            }
+            return;
+        }
+
+        const imageFiles = files.filter((f) => f.type.startsWith("image/"));
+        if (!imageFiles.length) return;
+        const added = await Promise.all(
+            imageFiles.slice(0, format === "carousel" ? 10 : 1).map(async (f) => ({
+                url: await readFileAsDataUrl(f),
+                name: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "),
+                kind: "image",
+            }))
+        );
+        if (format === "carousel") {
+            setUploadedSlides((c) => [...c, ...added].slice(0, 10));
+        } else {
+            setUploadedSlides(added.slice(0, 1));
+            setSelectedProducts([]);
+        }
+    };
+
+    const toggleChannel = (ch) => {
+        setSelectedChannels((current) =>
+            current.includes(ch) ? current.filter((item) => item !== ch) : [...current, ch]
+        );
+    };
+
+    const handleScheduleSubmit = async () => {
+        if (submitLockRef.current) return;
+        setMessage({ type: "", text: "" });
+        if (!selectedChannels.length) {
+            setMessage({ type: "error", text: "Select Instagram, Facebook Page, or both." });
+            return;
+        }
+
+        const scheduledIso = combineISTDateAnd12HourTime(scheduleDay, scheduleTime);
+        if (!scheduledIso || new Date(scheduledIso).getTime() <= Date.now()) {
+            setMessage({ type: "error", text: "Choose a future IST time within the next 7 days." });
+            return;
+        }
+
+        const productImages = selectedProducts
+            .map((p) => p.cleaned_image_url || p.image_url)
+            .filter(Boolean);
+        const uploadedUrls = uploadedSlides.map((s) => s.url).filter(Boolean);
+        const allSlideUrls = [...productImages, ...uploadedUrls].slice(0, 10);
+
+        let mediaUrl = "";
+        let mediaKind = "image";
+        let title = "";
+
+        if (format === "carousel") {
+            if (allSlideUrls.length < 2) {
+                setMessage({ type: "error", text: "Pick at least 2 products or photos to schedule a Carousel." });
+                return;
+            }
+            mediaUrl = allSlideUrls[0];
+            title = selectedProducts.length
+                ? `${productName(selectedProducts[0])} + ${allSlideUrls.length - 1} more`
+                : `Carousel (${allSlideUrls.length} slides)`;
+        } else if (format === "reel") {
+            const productVideo = selectedProducts[0]?.reel_video_url || "";
+            const uploadedVideo = uploadedSlides[0]?.url || "";
+            mediaUrl = uploadedVideo || productVideo;
+            mediaKind = "video";
+            if (!mediaUrl) {
+                setMessage({ type: "error", text: "Upload a reel video or pick a product that has a reel video (or create one in Reel Studio first!)." });
+                return;
+            }
+            title = selectedProducts[0] ? productName(selectedProducts[0]) : (uploadedSlides[0]?.name || "Scheduled Reel");
+        } else {
+            mediaUrl = uploadedUrls[0] || productImages[0] || "";
+            mediaKind = uploadedSlides[0]?.kind === "video" ? "video" : "image";
+            if (!mediaUrl) {
+                setMessage({ type: "error", text: `Pick a product or upload a photo to schedule this ${formatLabels[format]}.` });
+                return;
+            }
+            title = selectedProducts[0] ? productName(selectedProducts[0]) : (uploadedSlides[0]?.name || `Scheduled ${formatLabels[format]}`);
+        }
+
+        submitLockRef.current = true;
+        setScheduling(true);
+        try {
+            const token = await getAuthToken();
+            const response = await fetch("/api/growth-autopilot", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    action: "schedule_custom",
+                    format,
+                    title,
+                    caption: caption.trim(),
+                    mediaUrl,
+                    slideUrls: format === "carousel" ? allSlideUrls : [],
+                    mediaKind,
+                    productId: selectedProducts[0]?.id || null,
+                    productIds: selectedProducts.map((p) => p.id),
+                    price: Number(selectedProducts[0]?.price || 0),
+                    channels: selectedChannels,
+                    scheduledFor: scheduledIso,
+                }),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                setMessage({ type: "error", text: data.error || "Could not schedule post." });
+                return;
+            }
+            setSelectedProducts([]);
+            setUploadedSlides([]);
+            setCaption("");
+            setSelectedDateView("all");
+            setStatusFilter("upcoming");
+            setMessage({ type: "success", text: data.message || "Scheduled on your Weekly Calendar!" });
+            await loadCalendar();
+        } finally {
+            submitLockRef.current = false;
+            setScheduling(false);
+        }
+    };
+
+    const runCalendarAction = async (payload, key) => {
+        setBusyAction(key);
+        setMessage({ type: "", text: "" });
+        try {
+            const token = await getAuthToken();
+            const response = await fetch("/api/growth-autopilot", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify(payload),
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                setMessage({ type: "error", text: data.error || "Could not update calendar." });
+                return;
+            }
+            setMessage({ type: "success", text: data.message || "Updated!" });
+            setRescheduleKey("");
+            await loadCalendar();
+        } finally {
+            setBusyAction("");
+        }
+    };
+
+    const selectableProducts = useMemo(() => {
+        if (format === "reel") {
+            return products.filter((p) => p.reel_video_url);
+        }
+        return products.filter((p) => p.cleaned_image_url || p.image_url);
+    }, [format, products]);
+
+    const selectedDayLabel = weekDays.find((d) => d.iso === scheduleDay)?.label || "Selected Day";
+    const enabledAdvisorCount = advisorSlots.filter((s) => s.enabled).length;
+
+    const renderScheduleCard = (card, isPublishedSection = false) => {
+        const item = card.primary;
+        const fmt = item.format || "post";
+        const isEditingTime = rescheduleKey === card.key;
+        const failedRows = card.rows.filter((r) => r.status === "failed");
+
+        return (
+            <article
+                key={card.key}
+                className={`interactive-tile flex flex-col gap-4 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${
+                    isPublishedSection
+                        ? "border-emerald-200 border-l-4 border-l-emerald-500 bg-emerald-50/35"
+                        : card.anyFailed
+                            ? "border-red-200 border-l-4 border-l-red-500 bg-red-50/20"
+                            : "border-blue-200/80 border-l-4 border-l-[var(--accent)] bg-[var(--white)]"
+                }`}
+            >
+                <div className="flex min-w-0 items-start gap-3.5">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                        {item.mediaUrl && item.mediaKind !== "video" ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={item.mediaUrl} alt={item.title} className="h-full w-full object-contain p-0.5" />
+                        ) : item.mediaKind === "video" ? (
+                            <Film className="h-6 w-6 text-[var(--accent)]" />
+                        ) : (
+                            <ImagePlus className="h-6 w-6 text-[var(--muted)]" />
+                        )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                        {/* Primary status + format + platform badges */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {isPublishedSection ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    ALREADY PUBLISHED
+                                </span>
+                            ) : card.anyFailed ? (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white">
+                                    Needs Retry
+                                </span>
+                            ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+                                    <Clock3 className="h-3 w-3" />
+                                    SCHEDULED
+                                </span>
+                            )}
+
+                            <span className="dashboard-badge badge-blue">
+                                {formatLabels[fmt] || "Post"}
+                                {fmt === "carousel" && item.slideUrls?.length ? ` (${item.slideUrls.length} slides)` : ""}
+                            </span>
+
+                            {/* Per-platform pills (shows both cleanly if dual-channel, never duplicates the card!) */}
+                            {card.rows.map((row) => {
+                                const chName = row.channel === "facebook_page" ? "Facebook Page" : "Instagram";
+                                const isRowPublished = row.status === "published";
+                                const isRowFailed = row.status === "failed";
+                                return (
+                                    <span
+                                        key={row.id}
+                                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                                            isRowPublished
+                                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                                : isRowFailed
+                                                    ? "border-red-300 bg-red-50 text-red-700"
+                                                    : "border-purple-200 bg-purple-50 text-purple-800"
+                                        }`}
+                                    >
+                                        {chName}
+                                        {card.rows.length > 1 ? (
+                                            <span className="opacity-80">
+                                                · {isRowPublished ? "Published ✓" : isRowFailed ? "Failed" : "Scheduled"}
+                                            </span>
+                                        ) : null}
+                                    </span>
+                                );
+                            })}
+                        </div>
+
+                        <h3 className="mt-1.5 truncate text-base font-bold text-[var(--ink)]">{item.title}</h3>
+
+                        {/* Highlighted clear date & 12-hour IST time banner */}
+                        <div className={`mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                            isPublishedSection
+                                ? "bg-emerald-100/80 text-emerald-900"
+                                : "bg-blue-50 text-blue-900"
+                        }`}>
+                            {isPublishedSection ? (
+                                <>
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                    Already published on {formatStableDateTime(card.latestPublishedAt || item.scheduled_for)}
+                                </>
+                            ) : (
+                                <>
+                                    <CalendarDays className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                    Scheduled for {formatStableDateTime(item.scheduled_for)}
+                                </>
+                            )}
+                        </div>
+
+                        {failedRows.length > 0 ? (
+                            <p className="mt-1.5 text-xs font-semibold text-[var(--danger)]">
+                                {failedRows.map((r) => `${r.channel === "facebook_page" ? "Facebook" : "Instagram"}: ${r.error_message || "Failed to publish"}`).join(" · ")}
+                            </p>
+                        ) : null}
+
+                        {/* Inline 12-hour IST Rescheduler */}
+                        {isEditingTime ? (
+                            <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <select
+                                        className="form-field w-auto py-1.5 text-xs font-bold"
+                                        value={rescheduleDay}
+                                        onChange={(e) => setRescheduleDay(e.target.value)}
+                                    >
+                                        {weekDays.map((d) => (
+                                            <option key={d.iso} value={d.iso}>{d.label} ({d.dayNum} {d.monthShort})</option>
+                                        ))}
+                                    </select>
+                                    <Time12HourPicker value={rescheduleTime} onChange={setRescheduleTime} compact />
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={busyAction === `reschedule:${card.key}`}
+                                        onClick={() =>
+                                            runCalendarAction(
+                                                {
+                                                    action: "reschedule",
+                                                    itemIds: card.pendingIds,
+                                                    scheduledFor: combineISTDateAnd12HourTime(rescheduleDay, rescheduleTime),
+                                                },
+                                                `reschedule:${card.key}`
+                                            )
+                                        }
+                                        className="btn-liquid btn-sm"
+                                    >
+                                        Save Time ({format12HourTimeIST(rescheduleTime)})
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setRescheduleKey("")}
+                                        className="btn-ghost btn-sm"
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            </div>
+                        ) : null}
+                    </div>
+                </div>
+
+                {/* Action buttons */}
+                <div className="flex shrink-0 flex-wrap gap-2">
+                    {!isPublishedSection && card.pendingIds.length > 0 ? (
+                        <>
+                            <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() =>
+                                    runCalendarAction(
+                                        { action: "publish", itemIds: card.pendingIds },
+                                        `publish:${card.key}`
+                                    )
+                                }
+                                className="btn-liquid btn-sm"
+                            >
+                                {busyAction === `publish:${card.key}` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                                Publish Now
+                            </button>
+                            <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => {
+                                    setRescheduleKey(card.key);
+                                    const currentKey = stableDateKey(item.scheduled_for);
+                                    const matchingDay = weekDays.find((d) => d.iso === currentKey);
+                                    setRescheduleDay(matchingDay ? matchingDay.iso : (weekDays[1]?.iso || weekDays[0].iso));
+                                    setRescheduleTime(istTime12FromIso(item.scheduled_for));
+                                }}
+                                className="btn-secondary btn-sm rounded-full"
+                            >
+                                <Clock3 className="h-3.5 w-3.5" />
+                                Change Time
+                            </button>
+                        </>
+                    ) : null}
+                    <button
+                        type="button"
+                        disabled={Boolean(busyAction)}
+                        onClick={() =>
+                            runCalendarAction(
+                                { action: "cancel", itemIds: card.allIds },
+                                `cancel:${card.key}`
+                            )
+                        }
+                        className="btn-secondary btn-sm rounded-full text-[var(--danger)]"
+                    >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                    </button>
+                </div>
+            </article>
+        );
+    };
 
     return (
         <AuthGate allowedRoles="client">
-            <DashboardShell role="client" eyebrow="Growth" title="AI Marketing Autopilot" description="Turn your inventory into a complete posting calendar. Review, approve, and let ORVA publish.">
-                <div className="space-y-6">
-                    <FeedbackMessage type={message.type}>{message.text}</FeedbackMessage>
+            <DashboardShell
+                role="client"
+                eyebrow="Weekly Calendar"
+                title="Plan & Auto-Post for the Next 7 Days"
+                description="Let ORVA's Campaign Advisor suggest a smart 7-day mix of Posts, Carousels & Stories that you can edit and start — or pick and schedule everything yourself in 12-hour IST."
+            >
+                <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
 
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                        {stats.map((stat) => <StatCard key={stat.label} {...stat} />)}
+                {/* Overview Stats */}
+                <section className="mb-6 grid gap-4 sm:grid-cols-3">
+                    <StatCard label="Scheduled (Next 7 Days)" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
+                    <StatCard label="Days Planned (of 7)" value={`${stats.daysPlanned} / 7`} icon={Clock3} accent="bg-indigo-500" />
+                    <StatCard label="Published (Last 7 Days)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
+                </section>
+
+                {/* 7-Day Visual Calendar Strip */}
+                <section className="dashboard-panel mb-6 p-4 sm:p-5">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-base font-bold text-[var(--ink)] sm:text-lg">Next 7 Days (IST)</h2>
+                            <p className="text-xs text-[var(--mid)]">Tap any day to filter upcoming scheduled posts or pick that day.</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedDateView("all")}
+                                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                                    selectedDateView === "all"
+                                        ? "bg-[var(--ink)] text-[var(--white)]"
+                                        : "border border-[var(--border)] bg-[var(--white)] text-[var(--mid)]"
+                                }`}
+                            >
+                                All Days ({upcomingCards.length + publishedCards.length})
+                            </button>
+                            <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() =>
+                                    runCalendarAction(
+                                        { action: automationPaused ? "resume_automation" : "pause_automation" },
+                                        "toggle-pause"
+                                    )
+                                }
+                                className="btn-secondary btn-sm rounded-full"
+                            >
+                                {automationPaused ? <PlayCircle className="h-3.5 w-3.5 text-emerald-600" /> : <PauseCircle className="h-3.5 w-3.5 text-amber-600" />}
+                                {automationPaused ? "Resume Auto-Post" : "Pause Auto-Post"}
+                            </button>
+                            <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => runCalendarAction({ action: "publish_due" }, "publish-due")}
+                                className="btn-secondary btn-sm rounded-full"
+                            >
+                                {busyAction === "publish-due" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                                Run Due Now
+                            </button>
+                        </div>
                     </div>
 
-                    <section className="dashboard-panel p-5 sm:p-6">
-                        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                            <SectionHeading eyebrow={`Step ${step} of 4`} title="Create Campaign" description="Choose products, platforms, and a posting rhythm. ORVA builds the calendar." />
-                            <div className="flex flex-wrap gap-2">
-                                {[1, 2, 3, 4].map((number) => (
-                                    <button key={number} type="button" className={`h-9 w-9 rounded-full text-sm font-bold ${step === number ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-white text-[var(--muted)]"}`} onClick={() => setStep(number)}>
-                                        {number}
-                                    </button>
-                                ))}
-                            </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                        {weekDays.map((day) => {
+                            const count = dayCounts[day.iso] || 0;
+                            const isSelected = selectedDateView === day.iso;
+                            return (
+                                <button
+                                    key={day.iso}
+                                    type="button"
+                                    onClick={() => {
+                                        setSelectedDateView(day.iso);
+                                        setScheduleDay(day.iso);
+                                    }}
+                                    className={`cursor-pointer rounded-2xl border-2 p-3 text-left transition-all duration-200 ${
+                                        isSelected
+                                            ? "border-[var(--accent)] bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25"
+                                            : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)] hover:border-blue-300"
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between">
+                                        <span className={`text-[11px] font-bold uppercase ${isSelected ? "text-white/80" : "text-[var(--muted)]"}`}>
+                                            {day.offset === 0 ? "Today" : day.offset === 1 ? "Tomorrow" : day.weekday}
+                                        </span>
+                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                            count > 0
+                                                ? isSelected ? "bg-white/25 text-white" : "bg-[var(--accent-light)] text-[var(--accent)]"
+                                                : isSelected ? "bg-white/15 text-white/75" : "bg-[var(--surface)] text-[var(--muted)]"
+                                        }`}>
+                                            {count}
+                                        </span>
+                                    </div>
+                                    <p className="mt-1 text-xl font-black leading-none">{day.dayNum} <span className="text-xs font-semibold opacity-75">{day.monthShort}</span></p>
+                                    <p className={`mt-1.5 text-[11px] font-semibold ${isSelected ? "text-white/85" : "text-[var(--mid)]"}`}>
+                                        {count > 0 ? `${count} scheduled` : "Open slot"}
+                                    </p>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </section>
+
+                {/* Planner Section: Campaign Advisor vs Manual Pick & Schedule */}
+                <section className="dashboard-panel mb-6 p-5 sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="inline-flex flex-wrap rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setPlannerMode("advisor");
+                                    setPlannerOpen(true);
+                                }}
+                                className={`flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+                                    plannerMode === "advisor"
+                                        ? "bg-[var(--accent)] text-white shadow-sm"
+                                        : "text-[var(--mid)] hover:text-[var(--ink)]"
+                                }`}
+                            >
+                                <Wand2 className="h-4 w-4" />
+                                Campaign Advisor (Recommended)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setPlannerMode("manual");
+                                    setPlannerOpen(true);
+                                }}
+                                className={`flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+                                    plannerMode === "manual"
+                                        ? "bg-[var(--accent)] text-white shadow-sm"
+                                        : "text-[var(--mid)] hover:text-[var(--ink)]"
+                                }`}
+                            >
+                                <SlidersHorizontal className="h-4 w-4" />
+                                Pick &amp; Schedule Myself
+                            </button>
                         </div>
 
-                        {step === 1 ? (
-                            <div className="mt-6 space-y-5">
-                                <div className="grid gap-3 lg:grid-cols-3">
-                                    {campaignTypes.map((type) => {
-                                        const Icon = type.icon;
-                                        return (
-                                            <button key={type.id} type="button" className={`rounded-2xl border p-5 text-left transition hover:-translate-y-0.5 ${form.campaignType === type.id ? "border-[var(--accent)] bg-white shadow-lg" : "border-[var(--border)] bg-[var(--surface)]"}`} onClick={() => updateForm({
-                                                campaignType: type.id,
-                                                name: type.id === "hourly" ? "Today Growth Sprint" : type.id === "weekly" ? "Weekly Growth Plan" : "Monthly Growth Plan",
-                                                startDate: todayISO(),
-                                                endDate: addDaysISO(type.id === "monthly" ? 29 : type.id === "weekly" ? 6 : 0),
-                                                postingWindowStart: type.id === "hourly" ? currentTimeHHMM() : form.postingWindowStart,
-                                            })}>
-                                                <Icon className="h-5 w-5 text-[var(--accent)]" />
-                                                <div className="mt-4 flex items-center gap-2">
-                                                    <h3 className="font-bold text-[var(--ink)]">{type.title}</h3>
-                                                    {type.recommended ? <span className="badge badge-green">Recommended</span> : null}
-                                                </div>
-                                                <p className="mt-2 text-sm text-[var(--muted)]">{type.text}</p>
-                                                <p className="mt-3 text-xs font-bold uppercase tracking-[0.18em] text-[var(--muted)]">Best for: {type.best}</p>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                                    <label className="field-label">Campaign Name<input className="input mt-2" value={form.name} onChange={(event) => updateForm({ name: event.target.value })} placeholder="July Beauty Offers" /></label>
-                                    <label className="field-label">Start Date<input type="date" className="input mt-2" value={form.startDate} onChange={(event) => updateForm({ startDate: event.target.value })} /></label>
-                                    <label className="field-label">End Date<input type="date" className="input mt-2" value={form.endDate} onChange={(event) => updateForm({ endDate: event.target.value })} /></label>
-                                    <label className="field-label">Posting Window<div className="mt-2 grid grid-cols-2 gap-2"><input type="time" className="input" value={form.postingWindowStart} onChange={(event) => updateForm({ postingWindowStart: event.target.value })} /><input type="time" className="input" value={form.postingWindowEnd} onChange={(event) => updateForm({ postingWindowEnd: event.target.value })} /></div></label>
-                                </div>
-                                <div className="flex justify-end"><button className="btn-primary" type="button" onClick={() => setStep(2)}>Choose Products</button></div>
-                            </div>
-                        ) : null}
+                        <button
+                            type="button"
+                            onClick={() => setPlannerOpen((v) => !v)}
+                            className="btn-secondary btn-sm rounded-full"
+                        >
+                            {plannerOpen ? "Collapse Planner" : "Open Planner"}
+                        </button>
+                    </div>
 
-                        {step === 2 ? (
-                            <div className="mt-6 space-y-5">
-                                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                                    <SectionHeading title="Choose Products" description="Select products OR let ORVA choose smartly from your inventory." />
-                                    <div className="flex rounded-xl border border-[var(--border)] bg-white p-1">
-                                        {["manual", "smart"].map((mode) => <button key={mode} className={`rounded-lg px-4 py-2 text-sm font-bold ${selectionMode === mode ? "bg-[var(--accent)] text-white" : "text-[var(--muted)]"}`} onClick={() => setSelectionMode(mode)}>{mode === "manual" ? "Manual Selection" : "Smart Selection"}</button>)}
-                                    </div>
+                    {/* MODE 1: CAMPAIGN ADVISOR (Editable 7-Day Plan before finalizing!) */}
+                    {plannerOpen && plannerMode === "advisor" ? (
+                        <div className="mt-5 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-[var(--accent-light)]/55 p-4">
+                                <div>
+                                    <h2 className="flex items-center gap-2 text-base font-extrabold text-[var(--ink)] sm:text-lg">
+                                        <Sparkles className="h-4 w-4 text-[var(--accent)]" />
+                                        ORVA 7-Day Campaign Advisor
+                                    </h2>
+                                    <p className="mt-0.5 text-xs text-[var(--mid)] sm:text-sm">
+                                        We recommend a balanced mix of Photo Posts, Carousels &amp; Stories. Edit any day, time, product, or format below — nothing is scheduled until you click <strong>Start Campaign</strong>.
+                                    </p>
                                 </div>
-                                {selectionMode === "manual" ? (
-                                    <>
-                                        <div className="flex flex-col gap-3 sm:flex-row">
-                                            <div className="relative flex-1"><Search className="absolute left-3 top-3 h-4 w-4 text-[var(--muted)]" /><input className="input pl-9" placeholder="Search products" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-                                            <button className="btn-secondary" type="button" onClick={() => setSelectedProductIds(filteredProducts.map((product) => product.id))}>Select all visible</button>
-                                        </div>
-                                        <p className="text-sm font-semibold text-[var(--muted)]">{selectedProductIds.length} products selected</p>
-                                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                                            {filteredProducts.map((product) => {
-                                                const selected = selectedProductIds.includes(product.id);
-                                                const image = productImage(product);
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={regenerateAdvisor}
+                                        disabled={!products.length}
+                                        className="btn-secondary btn-sm rounded-full"
+                                    >
+                                        <RefreshCw className="h-3.5 w-3.5" />
+                                        Refresh Ideas
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={addCustomAdvisorSlot}
+                                        disabled={!products.length}
+                                        className="btn-secondary btn-sm rounded-full"
+                                    >
+                                        <Plus className="h-3.5 w-3.5" />
+                                        Add Slot
+                                    </button>
+                                </div>
+                            </div>
+
+                            {loading ? (
+                                <div className="flex items-center gap-2 py-6 text-sm text-[var(--mid)]">
+                                    <Loader2 className="h-4 w-4 animate-spin" /> Building suggestions from your products...
+                                </div>
+                            ) : !products.length ? (
+                                <EmptyState
+                                    icon={Sparkles}
+                                    title="Upload a few products to get your 7-day Campaign Plan"
+                                    description="Once your products are uploaded, Campaign Advisor will suggest the best Photo Posts, Carousels & Stories for each day — or switch to 'Pick & Schedule Myself' to upload directly from your phone."
+                                    action={
+                                        <Link href="/dashboard/inventory/upload" className="btn-liquid mt-4 inline-flex">
+                                            Add Products
+                                        </Link>
+                                    }
+                                />
+                            ) : (
+                                <>
+                                    {/* Quick global platform helper */}
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs">
+                                        <span className="font-bold text-[var(--mid)]">Quick platform toggle for all suggested slots:</span>
+                                        <div className="flex flex-wrap gap-2">
+                                            {[
+                                                { id: "instagram", label: "Instagram", connected: igConnected },
+                                                { id: "facebook", label: "Facebook Page", connected: fbConnected },
+                                            ].map((ch) => {
+                                                const allHave = advisorSlots.length > 0 && advisorSlots.every((s) => s.channels.includes(ch.id));
                                                 return (
-                                                    <button key={product.id} type="button" className={`rounded-2xl border p-3 text-left transition ${selected ? "border-[var(--accent)] bg-blue-50" : "border-[var(--border)] bg-white"}`} onClick={() => toggleProduct(product.id)}>
-                                                        <div className="flex gap-3">
-                                                            <div className="h-16 w-16 rounded-xl bg-[var(--surface)] bg-cover bg-center" style={{ backgroundImage: image ? `url(${image})` : undefined }} />
-                                                            <div className="min-w-0 flex-1">
-                                                                <p className="truncate font-bold text-[var(--ink)]">{productName(product)}</p>
-                                                                <p className="text-sm text-[var(--muted)]">{formatINR(product.price || 0)} · Stock {productStock(product)}</p>
-                                                                <div className="mt-2 flex flex-wrap gap-1">
-                                                                    {productStock(product) <= 3 ? <span className="badge badge-warn">Low Stock</span> : null}
-                                                                    {!image ? <span className="badge badge-red">Missing Image</span> : <span className="badge badge-green">Ready</span>}
-                                                                </div>
-                                                            </div>
-                                                        </div>
+                                                    <button
+                                                        key={ch.id}
+                                                        type="button"
+                                                        onClick={() => applyChannelsToAllAdvisorSlots(ch.id)}
+                                                        className={`flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 font-bold transition ${
+                                                            allHave
+                                                                ? "border-[var(--accent)] bg-[var(--accent-light)] text-[var(--accent)]"
+                                                                : "border-[var(--border)] bg-[var(--white)] text-[var(--mid)]"
+                                                        }`}
+                                                    >
+                                                        <span>{allHave ? "✓" : "+"} {ch.label}</span>
+                                                        <span className={`h-2 w-2 rounded-full ${ch.connected ? "bg-emerald-500" : "bg-amber-400"}`} />
                                                     </button>
                                                 );
                                             })}
                                         </div>
-                                    </>
-                                ) : (
-                                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-                                        <Wand2 className="h-6 w-6 text-[var(--accent)]" />
-                                        <h3 className="mt-3 text-lg font-bold text-[var(--ink)]">Let ORVA choose products</h3>
-                                        <p className="mt-2 text-sm text-[var(--muted)]">ORVA prioritizes products with images, good prices, enough stock, and items that have not been promoted recently. Best Sellers will unlock after sales data is available.</p>
                                     </div>
-                                )}
-                                <div className="flex justify-between"><button className="btn-secondary" type="button" onClick={() => setStep(1)}>Back</button><button className="btn-primary" type="button" onClick={() => setStep(3)}>Goal & Platforms</button></div>
-                            </div>
-                        ) : null}
 
-                        {step === 3 ? (
-                            <div className="mt-6 space-y-6">
-                                <div>
-                                    <SectionHeading title="Campaign Goal" description="ORVA uses this goal to decide captions, hooks, hashtags, and timing." />
-                                    <div className="mt-4 grid gap-2 md:grid-cols-3 xl:grid-cols-4">
-                                        {goals.map(([id, label]) => <button key={id} type="button" className={`rounded-xl border px-4 py-3 text-left text-sm font-bold ${form.goal === id ? "border-[var(--accent)] bg-blue-50 text-[var(--accent)]" : "border-[var(--border)] bg-white text-[var(--ink)]"}`} onClick={() => updateForm({ goal: id })}>{label}</button>)}
+                                    {/* Editable Advisor Slots */}
+                                    <div className="grid gap-3">
+                                        {advisorSlots.map((slot, idx) => {
+                                            const slotProds = slot.productIds.map((id) => productsById.get(id)).filter(Boolean);
+                                            const firstImg = slotProds[0]?.cleaned_image_url || slotProds[0]?.image_url || "";
+                                            const dayInfo = weekDays.find((d) => d.iso === slot.dayIso) || weekDays[0];
+                                            const isEditing = editingSlotId === slot.slotId;
+                                            const slotSelectableProducts = slot.format === "reel"
+                                                ? products.filter((p) => p.reel_video_url)
+                                                : products.filter((p) => p.cleaned_image_url || p.image_url);
+
+                                            return (
+                                                <div
+                                                    key={slot.slotId}
+                                                    className={`rounded-2xl border-2 p-4 transition ${
+                                                        !slot.enabled
+                                                            ? "border-dashed border-[var(--border)] bg-[var(--surface)]/60 opacity-60"
+                                                            : isEditing
+                                                                ? "border-[var(--accent)] bg-[var(--white)] shadow-md"
+                                                                : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                                    }`}
+                                                >
+                                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                                        <div className="flex min-w-0 items-start gap-3">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={slot.enabled}
+                                                                onChange={(e) => updateAdvisorSlot(slot.slotId, { enabled: e.target.checked })}
+                                                                aria-label={`Include slot ${idx + 1}`}
+                                                                className="mt-1 h-5 w-5 shrink-0 cursor-pointer accent-blue-700"
+                                                            />
+                                                            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                                                                {firstImg ? (
+                                                                    // eslint-disable-next-line @next/next/no-img-element
+                                                                    <img src={firstImg} alt="Suggested product" className="h-full w-full object-contain p-0.5" />
+                                                                ) : (
+                                                                    <ImagePlus className="h-5 w-5 text-[var(--muted)]" />
+                                                                )}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="rounded-full bg-[var(--ink)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--white)]">
+                                                                        {dayInfo.label} ({dayInfo.dayNum} {dayInfo.monthShort}) · {format12HourTimeIST(slot.time)}
+                                                                    </span>
+                                                                    <span className="dashboard-badge badge-blue">
+                                                                        {formatLabels[slot.format]}
+                                                                        {slot.format === "carousel" ? ` (${slotProds.length} slides)` : ""}
+                                                                    </span>
+                                                                    {slot.channels.map((ch) => (
+                                                                        <span key={ch} className="dashboard-badge badge-purple">
+                                                                            {ch === "facebook" ? "Facebook Page" : "Instagram"}
+                                                                        </span>
+                                                                    ))}
+                                                                </div>
+                                                                <p className="mt-1 truncate text-sm font-bold text-[var(--ink)]">
+                                                                    {slotProds.length
+                                                                        ? slot.format === "carousel"
+                                                                            ? `${productName(slotProds[0])} + ${Math.max(0, slotProds.length - 1)} more`
+                                                                            : productName(slotProds[0])
+                                                                        : "Tap Edit to choose product"}
+                                                                </p>
+                                                                <p className="mt-0.5 text-xs text-[var(--mid)]">{slot.advice}</p>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex shrink-0 flex-wrap gap-2">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setEditingSlotId(isEditing ? "" : slot.slotId)}
+                                                                className="btn-secondary btn-sm rounded-full"
+                                                            >
+                                                                <Edit3 className="h-3.5 w-3.5" />
+                                                                {isEditing ? "Done Editing" : "Edit Slot"}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setAdvisorSlots((cur) => cur.filter((s) => s.slotId !== slot.slotId))}
+                                                                className="btn-ghost btn-sm rounded-full text-[var(--danger)]"
+                                                                aria-label="Remove suggested slot"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Inline Editor for this advised slot */}
+                                                    {isEditing ? (
+                                                        <div className="mt-4 space-y-4 rounded-2xl border border-blue-200 bg-[var(--surface)] p-4">
+                                                            <div className="grid gap-3 md:grid-cols-2">
+                                                                <div>
+                                                                    <label className="field-label">Format</label>
+                                                                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                                                                        {contentFormats.map((f) => (
+                                                                            <button
+                                                                                key={f.id}
+                                                                                type="button"
+                                                                                onClick={() => {
+                                                                                    const fallbackProds = f.id === "reel"
+                                                                                        ? products.filter((p) => p.reel_video_url).slice(0, 1)
+                                                                                        : f.id === "carousel"
+                                                                                            ? products.filter((p) => p.cleaned_image_url || p.image_url).slice(0, 3)
+                                                                                            : slotProds.slice(0, 1);
+                                                                                    updateAdvisorSlot(slot.slotId, {
+                                                                                        format: f.id,
+                                                                                        productIds: fallbackProds.map((p) => p.id),
+                                                                                    });
+                                                                                }}
+                                                                                className={`cursor-pointer rounded-xl border px-2 py-2 text-xs font-bold transition ${
+                                                                                    slot.format === f.id
+                                                                                        ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                                                                        : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
+                                                                                }`}
+                                                                            >
+                                                                                {f.label}
+                                                                            </button>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
+
+                                                                <div>
+                                                                    <label className="field-label">Post To</label>
+                                                                    <div className="flex flex-wrap gap-2">
+                                                                        {[
+                                                                            { id: "instagram", label: "Instagram" },
+                                                                            { id: "facebook", label: "Facebook Page" },
+                                                                        ].map((ch) => {
+                                                                            const active = slot.channels.includes(ch.id);
+                                                                            return (
+                                                                                <button
+                                                                                    key={ch.id}
+                                                                                    type="button"
+                                                                                    onClick={() => {
+                                                                                        const next = active
+                                                                                            ? slot.channels.filter((x) => x !== ch.id)
+                                                                                            : [...slot.channels, ch.id];
+                                                                                        updateAdvisorSlot(slot.slotId, { channels: next });
+                                                                                    }}
+                                                                                    className={`cursor-pointer rounded-full border-2 px-3.5 py-1.5 text-xs font-bold ${
+                                                                                        active
+                                                                                            ? "border-[var(--accent)] bg-[var(--accent-light)] text-[var(--accent)]"
+                                                                                            : "border-[var(--border)] bg-[var(--white)] text-[var(--mid)]"
+                                                                                    }`}
+                                                                                >
+                                                                                    {active ? "✓" : "+"} {ch.label}
+                                                                                </button>
+                                                                            );
+                                                                        })}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            <div className="grid gap-3 md:grid-cols-2">
+                                                                <div>
+                                                                    <label className="field-label">Day (Next 7 Days · IST)</label>
+                                                                    <select
+                                                                        className="form-field text-sm font-bold"
+                                                                        value={slot.dayIso}
+                                                                        onChange={(e) => updateAdvisorSlot(slot.slotId, { dayIso: e.target.value })}
+                                                                    >
+                                                                        {weekDays.map((d) => (
+                                                                            <option key={d.iso} value={d.iso}>
+                                                                                {d.label} ({d.dayNum} {d.monthShort})
+                                                                            </option>
+                                                                        ))}
+                                                                    </select>
+                                                                </div>
+                                                                <div>
+                                                                    <label className="field-label">Time (12-Hour IST)</label>
+                                                                    <Time12HourPicker
+                                                                        compact
+                                                                        value={slot.time}
+                                                                        onChange={(nextTime) => updateAdvisorSlot(slot.slotId, { time: nextTime })}
+                                                                    />
+                                                                </div>
+                                                            </div>
+
+                                                            <div>
+                                                                <label className="field-label">
+                                                                    Choose Product{slot.format === "carousel" ? "s (tap 2–10 slides)" : ""}
+                                                                </label>
+                                                                {slotSelectableProducts.length ? (
+                                                                    <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-6">
+                                                                        {slotSelectableProducts.map((p) => {
+                                                                            const pIdx = slot.productIds.indexOf(p.id);
+                                                                            const isPicked = pIdx >= 0;
+                                                                            const img = p.cleaned_image_url || p.image_url;
+                                                                            return (
+                                                                                <button
+                                                                                    key={p.id}
+                                                                                    type="button"
+                                                                                    onClick={() => toggleAdvisorSlotProduct(slot, p)}
+                                                                                    className={`relative cursor-pointer rounded-xl border-2 p-1 text-left transition ${
+                                                                                        isPicked
+                                                                                            ? "border-[var(--accent)] bg-[var(--accent-light)]"
+                                                                                            : "border-[var(--border)] bg-[var(--white)]"
+                                                                                    }`}
+                                                                                >
+                                                                                    <div className="relative aspect-square overflow-hidden rounded-lg bg-[var(--surface)]">
+                                                                                        {img ? (
+                                                                                            // eslint-disable-next-line @next/next/no-img-element
+                                                                                            <img src={img} alt={productName(p)} className="h-full w-full object-contain" />
+                                                                                        ) : null}
+                                                                                        <span className={`absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-black ${
+                                                                                            isPicked ? "bg-[var(--accent)] text-white" : "bg-white/90 text-slate-600"
+                                                                                        }`}>
+                                                                                            {isPicked ? (slot.format === "carousel" ? pIdx + 1 : "✓") : "+"}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                    <p className="mt-1 truncate text-[11px] font-bold text-[var(--ink)]">{productName(p)}</p>
+                                                                                </button>
+                                                                            );
+                                                                        })}
+                                                                    </div>
+                                                                ) : (
+                                                                    <p className="text-xs text-[var(--mid)]">
+                                                                        No products available for this format yet. Try switching format or create a Reel in Reel Studio.
+                                                                    </p>
+                                                                )}
+                                                            </div>
+
+                                                            <div>
+                                                                <label className="field-label">Caption</label>
+                                                                <textarea
+                                                                    rows={3}
+                                                                    className="form-field text-sm"
+                                                                    value={slot.caption}
+                                                                    onChange={(e) => updateAdvisorSlot(slot.slotId, { caption: e.target.value })}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    ) : null}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {/* Finalize & Start Campaign Bar */}
+                                    <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="text-sm">
+                                            <p className="font-bold text-[var(--ink)]">
+                                                Ready to launch {enabledAdvisorCount} {enabledAdvisorCount === 1 ? "post" : "posts"} for the next 7 days?
+                                            </p>
+                                            <p className="text-xs text-[var(--mid)]">
+                                                You can still edit times, publish early, or remove any post after starting.
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            disabled={startingCampaign || enabledAdvisorCount === 0}
+                                            onClick={handleStartAdvisorCampaign}
+                                            className="btn-liquid shrink-0 px-6 py-3"
+                                        >
+                                            {startingCampaign ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+                                            {startingCampaign
+                                                ? "Starting Campaign..."
+                                                : `Start Campaign (${enabledAdvisorCount} ${enabledAdvisorCount === 1 ? "Post" : "Posts"})`}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
+                    ) : null}
+
+                    {/* MODE 2: MANUAL PICK & SCHEDULE EVERYTHING YOURSELF */}
+                    {plannerOpen && plannerMode === "manual" ? (
+                        <div className="mt-5 space-y-5">
+                            {/* Step 1: Content Type */}
+                            <div>
+                                <label className="field-label">1. What do you want to schedule?</label>
+                                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                                    {contentFormats.map((item) => {
+                                        const Icon = item.icon;
+                                        const active = format === item.id;
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                onClick={() => handleSelectFormat(item.id)}
+                                                className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 p-3 text-left transition ${
+                                                    active
+                                                        ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-sm"
+                                                        : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                                }`}
+                                            >
+                                                <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${active ? "bg-[var(--accent)] text-white" : "bg-[var(--surface)] text-[var(--accent)]"}`}>
+                                                    <Icon className="h-5 w-5" />
+                                                </span>
+                                                <span className="min-w-0">
+                                                    <span className="block text-sm font-bold text-[var(--ink)]">{item.label}</span>
+                                                    <span className="block truncate text-[11px] text-[var(--mid)]">{item.hint}</span>
+                                                </span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Step 2: Pick from ALL Products OR Upload */}
+                            <div>
+                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                                    <label className="field-label mb-0">
+                                        2. Pick from your products {format === "carousel" ? "(tap 2–10 slides)" : "(tap 1 product)"} or upload from phone
+                                    </label>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <label className="btn-secondary btn-sm cursor-pointer rounded-full">
+                                            {uploadingVideo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                                            {uploadingVideo ? "Uploading..." : format === "reel" ? "Upload Reel Video" : format === "carousel" ? "Upload Photos" : "Upload from Phone"}
+                                            <input
+                                                type="file"
+                                                accept={format === "reel" ? "video/*" : format === "story" ? "image/*,video/*" : "image/*"}
+                                                multiple={format === "carousel"}
+                                                className="sr-only"
+                                                disabled={uploadingVideo}
+                                                onChange={handleUploadMedia}
+                                            />
+                                        </label>
+                                        {format !== "post" ? (
+                                            <Link
+                                                href={format === "carousel" ? "/dashboard/carousel-studio" : format === "story" ? "/dashboard/story-studio" : "/dashboard/reel-studio"}
+                                                className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-light)] px-3 py-1.5 text-xs font-bold text-[var(--accent)] hover:underline"
+                                            >
+                                                <Sparkles className="h-3.5 w-3.5" />
+                                                Design in {formatLabels[format]} Studio →
+                                            </Link>
+                                        ) : null}
                                     </div>
                                 </div>
-                                <div>
-                                    <SectionHeading title="Choose Platforms" description="Auto campaigns use channels ORVA can publish reliably right now. Stories and reels stay in Reel Studio/manual export until their API flow is ready." />
-                                    <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                                        {platforms.map((platform) => {
-                                            const Icon = platform.icon;
-                                            const selected = form.selectedPlatforms.includes(platform.id);
+
+                                {uploadedSlides.length > 0 ? (
+                                    <div className="mb-3 flex flex-wrap gap-2 rounded-2xl border border-emerald-200 bg-[var(--success-bg)] p-3">
+                                        {uploadedSlides.map((item, idx) => (
+                                            <div key={`${item.name}-${idx}`} className="flex items-center gap-2 rounded-xl bg-[var(--white)] px-3 py-2 text-xs font-bold text-[var(--ink)] shadow-sm">
+                                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                                <span className="max-w-44 truncate">{item.name}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setUploadedSlides((c) => c.filter((_, i) => i !== idx))}
+                                                    className="text-[var(--danger)]"
+                                                    aria-label="Remove uploaded item"
+                                                >
+                                                    ×
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                ) : null}
+
+                                {loading ? (
+                                    <div className="flex items-center gap-2 py-6 text-sm text-[var(--mid)]">
+                                        <Loader2 className="h-4 w-4 animate-spin" /> Loading products...
+                                    </div>
+                                ) : selectableProducts.length > 0 ? (
+                                    <div className="grid max-h-60 grid-cols-2 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+                                        {selectableProducts.map((product) => {
+                                            const idx = selectedProducts.findIndex((p) => p.id === product.id);
+                                            const active = idx >= 0;
+                                            const img = product.cleaned_image_url || product.image_url;
                                             return (
-                                                <button key={platform.id} type="button" className={`rounded-2xl border p-4 text-left ${selected ? "border-[var(--accent)] bg-blue-50" : "border-[var(--border)] bg-white"}`} onClick={() => togglePlatform(platform.id)}>
-                                                    <Icon className="h-5 w-5 text-[var(--accent)]" />
-                                                    <p className="mt-3 font-bold text-[var(--ink)]">{platform.label}</p>
-                                                    <span className={`badge mt-2 ${platform.badge === "Connected" ? "badge-green" : "badge-gray"}`}>{platform.badge}</span>
+                                                <button
+                                                    key={product.id}
+                                                    type="button"
+                                                    onClick={() => toggleProductSelection(product)}
+                                                    className={`group relative cursor-pointer rounded-2xl border-2 p-1.5 text-left transition ${
+                                                        active
+                                                            ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-sm"
+                                                            : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                                    }`}
+                                                >
+                                                    <div className="relative aspect-square overflow-hidden rounded-xl bg-[var(--surface)] p-1">
+                                                        {img ? (
+                                                            // eslint-disable-next-line @next/next/no-img-element
+                                                            <img src={img} alt={productName(product)} className="h-full w-full rounded-lg object-contain" />
+                                                        ) : (
+                                                            <div className="flex h-full w-full items-center justify-center text-[var(--muted)]">
+                                                                <Film className="h-6 w-6" />
+                                                            </div>
+                                                        )}
+                                                        <span className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-black shadow ${active ? "bg-[var(--accent)] text-white" : "bg-white/90 text-slate-700"}`}>
+                                                            {active ? (format === "carousel" ? idx + 1 : "✓") : "+"}
+                                                        </span>
+                                                    </div>
+                                                    <p className="mt-1.5 truncate text-xs font-bold text-[var(--ink)]">{productName(product)}</p>
+                                                    <p className="text-[11px] font-semibold text-[var(--accent)]">{formatINR(product.price || 0)}</p>
                                                 </button>
                                             );
                                         })}
                                     </div>
-                                </div>
-                                <div className="grid gap-3 md:grid-cols-2">
-                                    <button type="button" className={`rounded-2xl border p-4 text-left ${form.approvalMode === "ask_before_posting" ? "border-[var(--accent)] bg-blue-50" : "border-[var(--border)] bg-white"}`} onClick={() => updateForm({ approvalMode: "ask_before_posting" })}><b>Ask before posting</b><span className="mt-1 block text-sm text-[var(--muted)]">You approve each post before it goes live.</span></button>
-                                    <button type="button" className={`rounded-2xl border p-4 text-left ${form.approvalMode === "auto_post_approved" ? "border-[var(--accent)] bg-blue-50" : "border-[var(--border)] bg-white"}`} onClick={() => updateForm({ approvalMode: "auto_post_approved" })}><b>Auto-post approved items</b><span className="mt-1 block text-sm text-[var(--muted)]">Approved scheduled posts publish automatically when due.</span></button>
-                                </div>
-                                <div className="flex justify-between"><button className="btn-secondary" type="button" onClick={() => setStep(2)}>Back</button><button className="btn-primary" type="button" disabled={working === "generate"} onClick={generateCampaign}>{working === "generate" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}Generate Campaign</button></div>
-                            </div>
-                        ) : null}
-
-                        {step === 4 ? (
-                            <div className="mt-6 space-y-5">
-                                {!campaign ? (
-                                    <EmptyState icon={Sparkles} title="No campaign yet" description="Create your first campaign from your inventory in minutes." />
                                 ) : (
-                                    <>
-                                        <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-                                            <SectionHeading title={campaign.name} description={`Selected campaign · ${campaign.campaign_type} · Health score: ${health.score || campaign.health_score || 0}/100`} />
-                                            <div className="flex flex-wrap gap-2">
-                                                <button className="btn-secondary" onClick={() => setViewMode(viewMode === "calendar" ? "list" : "calendar")}>{viewMode === "calendar" ? "List View" : "Calendar View"}</button>
-                                                {campaignIsCompleted ? <button className="btn-primary" type="button" onClick={createNewCampaign}><Sparkles className="h-4 w-4" />Create New Campaign</button> : null}
-                                                {!campaignIsCompleted && !campaignIsActive && !campaignIsPaused ? <button className="btn-primary" disabled={working === "startNow"} onClick={startCampaignNow}>{working === "startNow" ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}Start Campaign Now</button> : null}
-                                                {!campaignIsCompleted ? <button className="btn-secondary" disabled={working === "approveAll" || campaignIsActive} onClick={() => campaignAction("approveAll")}>Approve All</button> : null}
-                                                {!campaignIsCompleted ? <button className="btn-primary" disabled={working === "schedule" || campaignIsActive} onClick={() => campaignAction("schedule")}>Schedule Approved</button> : null}
-                                                {!campaignIsCompleted ? (campaignIsPaused ? <button className="btn-primary" onClick={() => campaignAction("resume")}><PlayCircle className="h-4 w-4" />Resume Campaign</button> : <button className={campaignIsActive ? "btn-primary" : "btn-secondary"} onClick={() => campaignAction("pause")}><PauseCircle className="h-4 w-4" />Pause Campaign</button>) : null}
-                                                <button className={`${deleteConfirm ? "btn-primary bg-rose-600 hover:bg-rose-700" : "btn-secondary text-rose-700"}`} disabled={working === "delete"} onClick={() => campaignAction("delete")}>
-                                                    {working === "delete" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                                                    {deleteConfirm ? "Confirm Delete" : "Delete Campaign"}
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <div className={`rounded-2xl border p-4 ${campaignState.tone}`}>
-                                            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                                                <div>
-                                                    <span className="inline-flex rounded-full bg-white/80 px-3 py-1 text-xs font-black uppercase tracking-[0.18em]">{campaignState.badge}</span>
-                                                    <h3 className="mt-3 text-xl font-black">{campaignState.title}</h3>
-                                                    <p className="mt-1 text-sm font-semibold opacity-80">{campaignState.text}</p>
-                                                    <p className="mt-2 text-xs font-black uppercase tracking-[0.16em] opacity-70">Currently selected: {campaign.name}</p>
-                                                </div>
-                                                {campaignIsCompleted ? (
-                                                    <button className="btn-primary shrink-0" type="button" onClick={createNewCampaign}>
-                                                        <Sparkles className="h-4 w-4" />
-                                                        Create New Campaign
-                                                    </button>
-                                                ) : campaignIsActive ? (
-                                                    <button className="btn-primary shrink-0" disabled={working === "pause"} onClick={() => campaignAction("pause")}>
-                                                        {working === "pause" ? <Loader2 className="h-4 w-4 animate-spin" /> : <PauseCircle className="h-4 w-4" />}
-                                                        Pause Active Campaign
-                                                    </button>
-                                                ) : null}
-                                            </div>
-                                        </div>
-                                        {viewMode === "calendar" ? <CampaignCalendar groupedItems={groupedItems} onPreview={setPreviewItem} /> : <CampaignList items={items} onPreview={setPreviewItem} onAction={itemAction} working={working} />}
-                                    </>
+                                    <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
+                                        {format === "reel"
+                                            ? "No saved product reels yet — tap 'Upload Reel Video' above or design one in Reel Studio (with music & templates) and schedule it directly!"
+                                            : "No uploaded product photos yet — tap 'Upload from Phone' above or add products in Add Products."}
+                                    </div>
                                 )}
                             </div>
-                        ) : null}
-                    </section>
 
-                    <section className="dashboard-panel p-5">
-                        <SectionHeading eyebrow="Campaign Health" title={`Score ${health.score || campaign?.health_score || 0}/100`} description="Simple recommendations to improve campaign quality." />
-                        <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                            {(health.recommendations?.length ? health.recommendations : ["Generate a campaign to see recommendations."]).map((item) => (
-                                <div key={item} className="flex gap-3 rounded-xl border border-[var(--border)] bg-white p-4 text-sm text-[var(--ink3)]">
-                                    <AlertTriangle className="h-4 w-4 text-amber-500" />
-                                    {item}
+                            {/* Step 3: Date, Time, Platforms & Caption */}
+                            <div className="grid gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 lg:grid-cols-2">
+                                <div className="space-y-4">
+                                    <div>
+                                        <label className="field-label">3. Choose Day (Next 7 Days · IST)</label>
+                                        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+                                            {weekDays.map((day) => {
+                                                const active = scheduleDay === day.iso;
+                                                return (
+                                                    <button
+                                                        key={day.iso}
+                                                        type="button"
+                                                        onClick={() => setScheduleDay(day.iso)}
+                                                        className={`cursor-pointer rounded-xl border px-1.5 py-2 text-center transition ${
+                                                            active
+                                                                ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
+                                                                : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)] hover:border-blue-300"
+                                                        }`}
+                                                    >
+                                                        <span className={`block text-[10px] font-bold ${active ? "text-white/80" : "text-[var(--muted)]"}`}>
+                                                            {day.offset === 0 ? "Today" : day.weekday}
+                                                        </span>
+                                                        <span className="block text-sm font-black">{day.dayNum}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="field-label">4. Choose Time (12-Hour IST)</label>
+                                        <Time12HourPicker value={scheduleTime} onChange={setScheduleTime} />
+                                    </div>
+
+                                    <div>
+                                        <label className="field-label">5. Post Automatically To</label>
+                                        <div className="flex flex-wrap gap-2">
+                                            {[
+                                                { id: "instagram", label: "Instagram", connected: igConnected },
+                                                { id: "facebook", label: "Facebook Page", connected: fbConnected },
+                                            ].map((ch) => {
+                                                const active = selectedChannels.includes(ch.id);
+                                                return (
+                                                    <button
+                                                        key={ch.id}
+                                                        type="button"
+                                                        onClick={() => toggleChannel(ch.id)}
+                                                        className={`flex cursor-pointer items-center gap-2 rounded-full border-2 px-4 py-2 text-xs font-bold transition ${
+                                                            active
+                                                                ? "border-[var(--accent)] bg-[var(--accent-light)] text-[var(--accent)]"
+                                                                : "border-[var(--border)] bg-[var(--white)] text-[var(--mid)]"
+                                                        }`}
+                                                    >
+                                                        <span>{active ? "✓" : "+"} {ch.label}</span>
+                                                        <span className={`h-2 w-2 rounded-full ${ch.connected ? "bg-emerald-500" : "bg-amber-400"}`} />
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        <p className="mt-1.5 text-[11px] font-medium text-[var(--mid)]">
+                                            {selectedChannels.length === 2
+                                                ? "This single post will auto-publish to both Instagram and Facebook Page."
+                                                : selectedChannels.length === 1
+                                                    ? `Will auto-publish to ${selectedChannels[0] === "facebook" ? "Facebook Page" : "Instagram"} only.`
+                                                    : "Select at least one platform."}
+                                        </p>
+                                        {(!igConnected || !fbConnected) && channelsInitialized ? (
+                                            <Link href="/dashboard/connections" className="mt-1 inline-block text-xs font-bold text-[var(--accent)] underline">
+                                                Connect Instagram or Facebook →
+                                            </Link>
+                                        ) : null}
+                                    </div>
                                 </div>
+
+                                <div className="flex flex-col justify-between gap-3">
+                                    <div>
+                                        <label className="field-label">Caption (Optional for Stories)</label>
+                                        <textarea
+                                            rows={5}
+                                            className="form-field"
+                                            value={caption}
+                                            onChange={(e) => setCaption(e.target.value)}
+                                            placeholder="Write your caption or select a product to auto-fill..."
+                                        />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        disabled={scheduling || uploadingVideo}
+                                        onClick={handleScheduleSubmit}
+                                        className="btn-liquid w-full py-3.5"
+                                    >
+                                        {scheduling ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                                        {scheduling
+                                            ? "Scheduling on Calendar..."
+                                            : `Schedule ${formatLabels[format]} for ${selectedDayLabel} at ${format12HourTimeIST(scheduleTime)}`}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ) : null}
+                </section>
+
+                {/* Scheduled Queue & Published Last 7 Days */}
+                <section className="dashboard-panel p-5 sm:p-6">
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-xl font-bold text-[var(--ink)]">
+                                {selectedDateView === "all"
+                                    ? "Your 7-Day Activity"
+                                    : `${weekDays.find((d) => d.iso === selectedDateView)?.label || selectedDateView} Schedule`}
+                            </h2>
+                            <p className="text-sm text-[var(--mid)]">
+                                {automationPaused
+                                    ? "Auto-posting is paused. Resume anytime to let ORVA publish automatically."
+                                    : "Showing upcoming scheduled posts (next 7 days) and recently published posts (last 7 days only)."}
+                            </p>
+                        </div>
+
+                        {/* Clear Status Filter Pills */}
+                        <div className="inline-flex flex-wrap rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
+                            {[
+                                { id: "all", label: `All (${filteredUpcoming.length + filteredPublished.length})` },
+                                { id: "upcoming", label: `Scheduled Ahead (${filteredUpcoming.length})` },
+                                { id: "published", label: `Already Published · 7d (${filteredPublished.length})` },
+                            ].map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setStatusFilter(tab.id)}
+                                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                                        statusFilter === tab.id
+                                            ? "bg-[var(--ink)] text-[var(--white)] shadow-sm"
+                                            : "text-[var(--mid)] hover:text-[var(--ink)]"
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
                             ))}
                         </div>
-                    </section>
+                    </div>
 
-                    {campaigns.length ? (
-                        <section className="dashboard-panel p-5">
-                            <SectionHeading title="Recent campaigns" description="Open a saved campaign to continue reviewing or scheduling." />
-                            <div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-                                {campaigns.slice(0, 6).map((row) => {
-                                    const selected = row.id === campaign?.id;
-                                    const rowStatus = campaignEffectiveStatus(row);
-                                    return (
-                                        <button key={row.id} className={`rounded-xl border p-4 text-left transition hover:-translate-y-0.5 ${selected ? "border-[var(--accent)] bg-blue-50 shadow-lg shadow-blue-100" : "border-[var(--border)] bg-white"}`} onClick={() => loadCampaign(row.id)}>
-                                            <div className="flex items-start justify-between gap-3">
-                                                <b>{row.name}</b>
-                                                {selected ? <span className="badge badge-blue">Selected</span> : null}
-                                            </div>
-                                            <span className="mt-1 block text-sm text-[var(--muted)]">{row.campaign_type} · {rowStatus}</span>
-                                            {rowStatus === "active" ? <span className="badge badge-green mt-3">Active campaign</span> : null}
-                                            {rowStatus === "completed" ? <span className="badge badge-green mt-3">Completed</span> : null}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </section>
-                    ) : null}
-                </div>
-                {previewItem ? <PreviewModal item={previewItem} onClose={() => setPreviewItem(null)} onSave={(patch) => itemAction(previewItem, "edit", patch)} onApprove={() => itemAction(previewItem, "approve")} working={working} /> : null}
+                    {loading ? (
+                        <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
+                            <Loader2 className="h-4 w-4 animate-spin" /> Loading calendar...
+                        </div>
+                    ) : (filteredUpcoming.length === 0 && filteredPublished.length === 0) ? (
+                        <EmptyState
+                            icon={CalendarDays}
+                            title="No posts scheduled or published in the last 7 days"
+                            description="Use Campaign Advisor above to launch a 7-day plan in one click, or switch to 'Pick & Schedule Myself' to schedule any Post, Carousel, Story, or Reel."
+                        />
+                    ) : (
+                        <div className="space-y-7">
+                            {/* SECTION 1: UPCOMING SCHEDULED */}
+                            {(statusFilter === "all" || statusFilter === "upcoming") ? (
+                                <div>
+                                    <div className="mb-3 flex items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-[var(--accent)]">
+                                            <Clock3 className="h-4 w-4" />
+                                            Scheduled Ahead ({filteredUpcoming.length})
+                                        </h3>
+                                        <span className="text-xs font-semibold text-[var(--mid)]">
+                                            Will auto-post at the highlighted IST time
+                                        </span>
+                                    </div>
+                                    {filteredUpcoming.length > 0 ? (
+                                        <div className="grid gap-3">
+                                            {filteredUpcoming.map((card) => renderScheduleCard(card, false))}
+                                        </div>
+                                    ) : (
+                                        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
+                                            No upcoming posts scheduled for this view yet.
+                                        </div>
+                                    )}
+                                </div>
+                            ) : null}
+
+                            {/* SECTION 2: ALREADY PUBLISHED (LAST 7 DAYS ONLY) */}
+                            {(statusFilter === "all" || statusFilter === "published") && filteredPublished.length > 0 ? (
+                                <div className={statusFilter === "all" ? "border-t border-[var(--border)] pt-6" : ""}>
+                                    <div className="mb-3 flex items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-emerald-700">
+                                            <CheckCircle2 className="h-4 w-4" />
+                                            Already Published — Last 7 Days ({filteredPublished.length})
+                                        </h3>
+                                        <span className="text-xs font-semibold text-[var(--mid)]">
+                                            Completed posts older than 7 days clear automatically
+                                        </span>
+                                    </div>
+                                    <div className="grid gap-3">
+                                        {filteredPublished.map((card) => renderScheduleCard(card, true))}
+                                    </div>
+                                </div>
+                            ) : statusFilter === "published" ? (
+                                <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
+                                    No posts have been published in the last 7 days yet.
+                                </div>
+                            ) : null}
+                        </div>
+                    )}
+                </section>
             </DashboardShell>
         </AuthGate>
-    );
-}
-
-function CampaignCalendar({ groupedItems, onPreview }) {
-    const entries = Object.entries(groupedItems);
-    if (!entries.length) return <EmptyState icon={CalendarDays} title="No posts generated" description="Generate a campaign schedule first." />;
-    return (
-        <div className="grid gap-3 xl:grid-cols-3">
-            {entries.map(([date, rows]) => (
-                <div key={date} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                    <p className="mb-3 font-bold text-[var(--ink)]">{date === "Unscheduled" ? date : formatStableDate(`${date}T00:00:00.000+05:30`)}</p>
-                    <div className="space-y-2">
-                        {rows.map((item) => <ScheduleCard key={item.id} item={item} onPreview={onPreview} compact />)}
-                    </div>
-                </div>
-            ))}
-        </div>
-    );
-}
-
-function CampaignList({ items, onPreview, onAction, working }) {
-    return (
-        <div className="space-y-3">
-            {items.map((item) => <ScheduleCard key={item.id} item={item} onPreview={onPreview} onAction={onAction} working={working} />)}
-        </div>
-    );
-}
-
-function ScheduleCard({ item, onPreview, onAction, working, compact = false }) {
-    const destination = destinationLabels[item.content_type] || item.content_type?.replaceAll("_", " ") || "Social post";
-    const platformLabel = platformPostLabels[item.content_type] || destination;
-    const scheduleValue = item.status === "published" ? item.published_at || item.updated_at || item.scheduled_at : item.scheduled_at;
-    const timeLabel = scheduledLabelFor(item);
-    return (
-        <article className="rounded-xl border border-[var(--border)] bg-white p-4 shadow-sm">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap gap-2">
-                        <span className="badge badge-blue">{destination}</span>
-                        <span className={`badge ${statusClass[item.status] || "badge-gray"}`}>{item.status}</span>
-                    </div>
-                    <h3 className="mt-2 font-bold text-[var(--ink)]">{item.generated_title}</h3>
-                    <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                            <span className="block text-[10px] font-black uppercase tracking-[0.16em] text-[var(--muted)]">Page</span>
-                            <span className="mt-1 block text-sm font-black text-[var(--ink)]">{platformLabel}</span>
-                        </div>
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-                            <span className="block text-[10px] font-black uppercase tracking-[0.16em] text-[var(--muted)]">Date</span>
-                            <span className="mt-1 block text-sm font-black text-[var(--ink)]">{scheduledDateOnly(scheduleValue)}</span>
-                        </div>
-                        <div className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2">
-                            <span className="block text-[10px] font-black uppercase tracking-[0.16em] text-blue-500">IST Time</span>
-                            <span className="mt-1 block text-sm font-black text-blue-900">{scheduledTimeOnly(scheduleValue)}</span>
-                        </div>
-                    </div>
-                    <p className="mt-2 text-xs font-black uppercase tracking-[0.14em] text-[var(--muted)]">{timeLabel}</p>
-                    {!compact ? <p className="mt-2 line-clamp-2 text-sm text-[var(--ink3)]">{item.generated_caption}</p> : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                    <button className="btn-secondary" onClick={() => onPreview(item)}>Preview</button>
-                    {onAction ? <button className="btn-secondary" disabled={working === `regenerate:${item.id}`} onClick={() => onAction(item, "regenerate")}><RefreshCcw className="h-4 w-4" />Regenerate</button> : null}
-                    {onAction && item.status === "draft" ? <button className="btn-primary" disabled={working === `approve:${item.id}`} onClick={() => onAction(item, "approve")}>Approve</button> : null}
-                </div>
-            </div>
-        </article>
-    );
-}
-
-function PreviewModal({ item, onClose, onSave, onApprove, working }) {
-    const [caption, setCaption] = useState(item.generated_caption || "");
-    const [hashtags, setHashtags] = useState(item.generated_hashtags || "");
-    const [cta, setCta] = useState(item.generated_cta || "");
-    const [scheduledAt, setScheduledAt] = useState(toDatetimeLocalIST(item.scheduled_at));
-    return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-            <div className="max-h-[90vh] w-full max-w-5xl overflow-auto rounded-3xl bg-white p-5 shadow-2xl">
-                <div className="flex items-start justify-between gap-4">
-                    <SectionHeading title="Preview Post" description={`${item.content_type?.replaceAll("_", " ")} · ${formatStableDateTime(item.scheduled_at)}`} />
-                    <button className="btn-secondary" onClick={onClose}>Close</button>
-                </div>
-                <div className="mt-5 grid gap-5 lg:grid-cols-[360px_1fr]">
-                    <div className="mx-auto w-full max-w-[320px] rounded-[2rem] border-8 border-slate-900 bg-slate-950 p-3 text-white">
-                        <div className="aspect-[9/16] overflow-hidden rounded-[1.4rem] bg-slate-800">
-                            {item.media_url ? <div className="h-full bg-cover bg-center" style={{ backgroundImage: `url(${item.media_url})` }} /> : <div className="flex h-full items-center justify-center text-sm text-white/60">Preview simulation</div>}
-                        </div>
-                        <p className="mt-3 text-sm font-bold">{item.generated_title}</p>
-                        <p className="mt-1 text-xs text-white/70">{cta}</p>
-                    </div>
-                    <div className="space-y-3">
-                        <label className="field-label">Caption<textarea className="input mt-2 min-h-40" value={caption} onChange={(event) => setCaption(event.target.value)} /></label>
-                        <label className="field-label">Hashtags<input className="input mt-2" value={hashtags} onChange={(event) => setHashtags(event.target.value)} /></label>
-                        <label className="field-label">CTA<input className="input mt-2" value={cta} onChange={(event) => setCta(event.target.value)} /></label>
-                        <label className="field-label">
-                            Publish date and time
-                            <input
-                                type="datetime-local"
-                                className="input mt-2"
-                                value={scheduledAt}
-                                onChange={(event) => setScheduledAt(event.target.value)}
-                            />
-                            <span className="mt-1 block text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">IST schedule · editable</span>
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                            <button className="btn-secondary" onClick={() => navigator.clipboard?.writeText([caption, hashtags].filter(Boolean).join("\n\n"))}>Copy Caption</button>
-                            <button className="btn-secondary" disabled={working === `edit:${item.id}`} onClick={() => onSave({ generated_caption: caption, generated_hashtags: hashtags, generated_cta: cta, scheduled_at: datetimeLocalToIST(scheduledAt) })}>Edit</button>
-                            <button className="btn-primary" disabled={working === `approve:${item.id}`} onClick={onApprove}>Approve</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
     );
 }

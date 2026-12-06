@@ -5,36 +5,47 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
     BarChart3,
+    BookOpenCheck,
     ClipboardList,
+    Clock3,
     FileText,
     Film,
+    History,
+    Layers,
     Lightbulb,
     Home,
     LayoutDashboard,
     LogOut,
     Menu,
+    Moon,
     Bell,
     CalendarDays,
     MessageSquareText,
     Package,
-    PanelLeft,
     RefreshCw,
     Send,
     Settings,
     ShieldCheck,
+    Smartphone,
     Sparkles,
+    Sun,
     UserCheck,
     UsersRound,
     Upload,
+    Wrench,
 } from "lucide-react";
 import { supabase } from "../app/lib/supabase";
 import { BRAND } from "../config/branding";
+import { useTrialStatus } from "./AuthGate";
 import { BrandLogo } from "./BrandLogo";
 import { FooterCreditBar } from "./FooterCreditBar";
+import { LiquidQuickDock } from "./LiquidQuickDock";
 
 const navConfig = {
     admin: [
         { label: "Operations", href: "/admin/orders", icon: LayoutDashboard },
+        { label: "Client Trials", href: "/admin/trials", icon: ShieldCheck },
+        { label: "Learning PDFs", href: "/admin/learning", icon: BookOpenCheck },
         { label: "Applications", href: "/admin/applications", icon: ClipboardList },
         { label: "Specialists", href: "/admin/partners", icon: UsersRound },
         { label: "Intelligence", href: "/admin/inventory-intelligence", icon: Lightbulb },
@@ -58,43 +69,71 @@ const navConfig = {
         { label: "Home", href: "/dashboard", icon: LayoutDashboard },
         { label: "Add Products", href: "/dashboard/upload-inventory", icon: Upload },
         { label: "Products", href: "/dashboard/products", icon: Package },
+        { label: "Reel Studio", href: "/dashboard/reel-studio", icon: Film },
+        { label: "Carousel Studio", href: "/dashboard/carousel-studio", icon: Layers },
+        { label: "Story Studio", href: "/dashboard/story-studio", icon: Smartphone },
         { label: "Publish", href: "/dashboard/connections", icon: Send },
         { label: "Marketing Plan", href: "/dashboard?view=growth-assistant", icon: Sparkles },
         { label: "Weekly Calendar", href: "/dashboard?view=growth-autopilot", icon: CalendarDays },
-        { label: "Reel Studio", href: "/dashboard/reel-studio", icon: Film },
         { label: "Insights", href: "/dashboard/inventory-intelligence", icon: Lightbulb },
         { label: "Settings", href: "/dashboard/settings", icon: Settings },
     ],
     partner: [
-        { label: "My Tasks", href: "/partner/tasks", icon: LayoutDashboard },
+        { label: "My Dashboard", href: "/partner/tasks", icon: LayoutDashboard },
+        { label: "Learning Hub", href: "/partner/training", icon: BookOpenCheck },
+        { label: "Tools", href: "/partner/tools", icon: Wrench },
+        { label: "History", href: "/partner/project-history", icon: History },
     ],
 };
 
 const roleLabels = {
     admin: "Admin",
-    client: "Client",
-    partner: "Worker",
+    client: "Business Owner",
+    partner: "ORVA Worker",
+};
+
+const roleSubtitles = {
+    admin: "Operations control",
+    client: "Sell products online",
+    partner: "Specialist workspace",
 };
 
 export function DashboardShell({
     role = "client",
     eyebrow = "Workspace",
     title,
+    description = "",
     children,
 }) {
     const pathname = usePathname();
     const router = useRouter();
     const searchParams = useSearchParams();
+    const trialInfo = useTrialStatus();
     const [menuOpen, setMenuOpen] = useState(false);
     const [email, setEmail] = useState("");
     const [notifications, setNotifications] = useState([]);
     const [activeHref, setActiveHref] = useState(pathname);
+    const [theme, setTheme] = useState("light");
 
     const navItems = useMemo(() => navConfig[role] || navConfig.client, [role]);
     const mobileNavItems = useMemo(() => {
         if (role !== "client") return navItems.slice(0, 4);
-        return navItems.filter((item) => ["Home", "Add Products", "Products", "Publish", "Marketing Plan"].includes(item.label));
+        return navItems.filter((item) => ["Home", "Products", "Reel Studio", "Carousel Studio", "Story Studio"].includes(item.label));
     }, [navItems, role]);
+
+    useEffect(() => {
+        const savedTheme = window.localStorage.getItem("orva-theme");
+        const nextTheme = savedTheme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = nextTheme;
+        queueMicrotask(() => setTheme(nextTheme));
+    }, []);
+
+    const toggleTheme = () => {
+        const nextTheme = theme === "dark" ? "light" : "dark";
+        setTheme(nextTheme);
+        document.documentElement.dataset.theme = nextTheme;
+        window.localStorage.setItem("orva-theme", nextTheme);
+    };
 
     useEffect(() => {
         supabase.auth.getUser().then(async ({ data }) => {
@@ -143,15 +182,17 @@ export function DashboardShell({
     };
 
     const sidebar = (
-        <aside className="flex h-full flex-col bg-[radial-gradient(circle_at_20%_0%,rgba(74,114,232,0.22),transparent_34%),linear-gradient(180deg,var(--ink2),var(--ink))]">
+        <aside className="flex h-full flex-col bg-[radial-gradient(circle_at_18%_0%,rgba(67,113,240,0.28),transparent_38%),linear-gradient(180deg,#111d2e,#0b1320)]">
             <div className="border-b border-white/10 p-5">
                 <Link href="/" className="group flex items-center gap-3">
                     <BrandLogo size="compact" />
                 </Link>
-                <p className="mt-2 pl-[2.75rem] text-xs font-medium text-white/30">Sell products online</p>
+                <p className="mt-2 pl-[2.75rem] text-xs font-medium text-white/45">
+                    {roleSubtitles[role] || roleSubtitles.client}
+                </p>
             </div>
 
-            <nav className="flex-1 space-y-1 p-3">
+            <nav className="flex-1 space-y-1.5 overflow-y-auto p-3">
                 {navItems.map((item) => {
                     const Icon = item.icon;
                     const active = isActive(item.href);
@@ -161,14 +202,17 @@ export function DashboardShell({
                             key={item.href}
                             href={item.href}
                             onClick={() => setMenuOpen(false)}
-                            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition duration-150 ${
+                            className={`group relative flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all duration-200 ${
                                 active
-                                    ? "bg-[rgba(27,79,216,0.25)] text-[#7BA7F0]"
-                                    : "text-white/40 hover:bg-white/[0.06] hover:text-white"
+                                    ? "bg-[linear-gradient(135deg,rgba(43,99,240,0.32),rgba(56,189,248,0.16))] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(27,79,216,0.7)] ring-1 ring-blue-400/30"
+                                    : "text-white/55 hover:bg-white/[0.07] hover:text-white"
                             }`}
                         >
-                            <Icon className="h-5 w-5" />
-                            {item.label}
+                            {active ? (
+                                <span className="absolute left-1 top-1/2 h-5 w-1 -translate-y-1/2 rounded-full bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.9)]" />
+                            ) : null}
+                            <Icon className={`h-[18px] w-[18px] transition-transform duration-200 group-hover:scale-110 ${active ? "text-sky-300" : "text-white/45 group-hover:text-white/85"}`} />
+                            <span className="truncate">{item.label}</span>
                         </Link>
                     );
                 })}
@@ -177,16 +221,16 @@ export function DashboardShell({
             <div className="border-t border-white/10 p-3">
                 <Link
                     href="/"
-                    className="mb-2 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white/40 transition hover:bg-white/[0.06] hover:text-white"
+                    className="mb-1.5 flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/50 transition hover:bg-white/[0.07] hover:text-white"
                 >
-                    <Home className="h-5 w-5" />
+                    <Home className="h-[18px] w-[18px]" />
                     Marketing site
                 </Link>
                 <button
                     onClick={logout}
-                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white/40 transition hover:bg-white/[0.06] hover:text-white"
+                    className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/50 transition hover:bg-white/[0.07] hover:text-white"
                 >
-                    <LogOut className="h-5 w-5" />
+                    <LogOut className="h-[18px] w-[18px]" />
                     Logout
                 </button>
             </div>
@@ -195,7 +239,7 @@ export function DashboardShell({
 
     return (
         <div className="min-h-screen bg-[var(--page)] text-[var(--ink)]">
-            <div className="fixed inset-y-0 left-0 z-40 hidden w-56 bg-[var(--ink2)] lg:block">
+            <div className="fixed inset-y-0 left-0 z-40 hidden w-60 border-r border-white/10 bg-[#0d1624] lg:block">
                 {sidebar}
             </div>
 
@@ -205,49 +249,59 @@ export function DashboardShell({
                         type="button"
                         aria-label="Close sidebar"
                         onClick={() => setMenuOpen(false)}
-                        className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm"
+                        className="absolute inset-0 bg-slate-950/50 backdrop-blur-md transition-opacity"
                     />
-                    <div className="relative h-full w-72 max-w-[86vw] bg-[var(--ink2)] shadow-2xl">
+                    <div className="relative h-full w-72 max-w-[86vw] bg-[#0d1624] shadow-2xl">
                         {sidebar}
                     </div>
                 </div>
             )}
 
-            <div className="lg:pl-56">
-                <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-white/88 backdrop-blur-xl">
-                    <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-                        <div className="flex items-center gap-3">
+            <div className="lg:pl-60">
+                <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[color:var(--glass)] backdrop-blur-2xl">
+                    <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+                        <div className="flex min-w-0 items-center gap-3">
                             <button
                                 type="button"
                                 onClick={() => setMenuOpen(true)}
-                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] bg-white text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] lg:hidden"
+                                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--white)] text-[var(--ink)] shadow-sm transition hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-95 lg:hidden"
                                 aria-label="Open sidebar"
                             >
                                 <Menu className="h-5 w-5" />
                             </button>
-                            <div>
-                                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--muted)]">
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
                                     {eyebrow}
                                 </p>
-                                <h1 className="mt-1 text-xl font-bold tracking-[-0.01em] text-[var(--ink)] sm:text-2xl">
+                                <h1 className="mt-0.5 truncate text-xl font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-2xl">
                                     {title}
                                 </h1>
+                                {description ? <p className="mt-0.5 max-w-2xl text-xs leading-5 text-[var(--mid)] sm:text-sm">{description}</p> : null}
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-3">
-                            <span className="badge badge-blue hidden sm:inline-flex">
+                        <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+                            <button
+                                type="button"
+                                onClick={toggleTheme}
+                                className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border)] bg-[var(--white)] text-[var(--ink)] shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-95"
+                                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+                                title={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+                            >
+                                {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                            </button>
+                            <span className="badge badge-blue hidden rounded-full px-3 py-1 sm:inline-flex">
                                 {roleLabels[role] || roleLabels.client}
                             </span>
                             <div className="hidden text-right md:block">
-                                <p className="text-xs font-medium text-[var(--muted)]">Signed in</p>
-                                <p className="max-w-48 truncate text-sm font-semibold text-[var(--ink3)]">
+                                <p className="text-[11px] font-medium text-[var(--muted)]">Signed in</p>
+                                <p className="max-w-44 truncate text-sm font-semibold text-[var(--ink3)]">
                                     {email || `${BRAND.name} user`}
                                 </p>
                             </div>
                             <button
                                 onClick={logout}
-                                className="btn btn-secondary hidden sm:inline-flex"
+                                className="btn btn-secondary hidden rounded-full px-4 sm:inline-flex"
                             >
                                 Logout
                             </button>
@@ -255,63 +309,43 @@ export function DashboardShell({
                     </div>
                 </header>
 
-                <main className="mx-auto max-w-[1500px] px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:py-8">
-                    <section className="dashboard-panel hero-noise relative mb-8 overflow-hidden p-5 sm:p-6">
-                        <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[var(--accent)] via-[#7BA7F0] to-[var(--success)]" />
-                        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-center">
-                            <div className="min-w-0">
-                                <div className="dashboard-eyebrow">
-                                    <PanelLeft className="h-3.5 w-3.5" />
-                                    {roleLabels[role] || roleLabels.client}
-                                </div>
-                                <h2 className="mt-4 text-3xl font-bold tracking-[-0.01em] text-[var(--ink)] md:text-4xl">
-                                    {title}
-                                </h2>
-                            </div>
-                            <div className="visual-demo" data-visual="publish" aria-hidden="true">
-                                <div className="visual-demo-topbar">
-                                    <span />
-                                    <span />
-                                    <span />
-                                </div>
-                                <div className="visual-demo-screen">
-                                    <div className="grid grid-cols-3 gap-2">
-                                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                                            <Upload className="mb-2 h-4 w-4 text-[var(--accent)]" />
-                                            <p className="text-xs font-bold">Add</p>
-                                        </div>
-                                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                                            <Package className="mb-2 h-4 w-4 text-[var(--accent)]" />
-                                            <p className="text-xs font-bold">Check</p>
-                                        </div>
-                                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                                            <Send className="mb-2 h-4 w-4 text-[var(--success)]" />
-                                            <p className="text-xs font-bold">Publish</p>
-                                        </div>
-                                    </div>
-                                    <div className="visual-demo-row visual-demo-row-wide mt-4" />
-                                    <div className="visual-demo-row" />
-                                    <div className="visual-demo-button">
-                                        <Send className="h-3.5 w-3.5" />
-                                    </div>
-                                    <div className="visual-demo-click">
-                                        <PanelLeft className="h-4 w-4" />
-                                    </div>
+                <main className="mx-auto max-w-[1500px] px-4 pb-36 pt-5 sm:px-6 lg:px-8 lg:pb-16 lg:pt-7">
+                    {role === "client" && trialInfo?.isTrial && !trialInfo?.trialExpired ? (
+                        <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-blue-200/80 bg-[linear-gradient(135deg,var(--accent-light),var(--white))] px-4 py-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-white shadow-sm">
+                                    <Clock3 className="h-4 w-4" />
+                                </span>
+                                <div className="text-xs sm:text-sm">
+                                    <p className="font-bold text-[var(--ink)]">
+                                        3-Day Free Trial Active · {trialInfo.daysRemaining}d {trialInfo.hoursRemaining || 0}h left
+                                    </p>
+                                    <p className="text-[var(--mid)]">
+                                        Test uploads, AI inventory, Reels, Carousels &amp; Stories. Contact ORVA Admin after your trial to activate.
+                                    </p>
                                 </div>
                             </div>
-                        </div>
-                    </section>
+                            <a
+                                href={trialInfo?.adminContact?.whatsappUrl || "https://wa.me/919281307982"}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-secondary btn-sm shrink-0 rounded-full"
+                            >
+                                Contact Admin
+                            </a>
+                        </section>
+                    ) : null}
 
                     {children}
                     {notifications.length > 0 ? (
-                        <section className="mt-8 rounded-xl border border-[rgba(27,79,216,0.15)] bg-[var(--accent-light)] p-4">
-                            <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--accent)]">
+                        <section className="mt-8 rounded-2xl border border-[rgba(27,79,216,0.18)] bg-[var(--accent-light)] p-5 shadow-sm">
+                            <div className="mb-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
                                 <Bell className="h-4 w-4" />
                                 Recent updates
                             </div>
                             <div className="grid gap-2">
                                 {notifications.map((item) => (
-                                    <div key={item.id} className="rounded-lg bg-white px-4 py-3 text-sm text-[var(--mid)]">
+                                    <div key={item.id} className="rounded-xl border border-[var(--border)] bg-[var(--white)] px-4 py-3 text-sm text-[var(--mid)]">
                                         <span className="font-semibold text-[var(--ink)]">{item.title}</span>
                                         {item.message ? <span> - {item.message}</span> : null}
                                     </div>
@@ -320,29 +354,43 @@ export function DashboardShell({
                         </section>
                     ) : null}
 
-                    <footer className="mt-10 rounded-2xl bg-[var(--ink)] px-4 py-4">
+                    <footer className="mt-10 rounded-2xl bg-[#0f1923] px-5 py-4 text-white shadow-lg">
                         <FooterCreditBar />
                     </footer>
                 </main>
             </div>
-            <nav className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-1 px-2 pb-[calc(env(safe-area-inset-bottom)+0.35rem)] pt-2 lg:hidden">
-                {mobileNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const active = isActive(item.href);
-                    return (
-                        <Link
-                            key={item.href}
-                            href={item.href}
-                            className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-[11px] font-bold transition ${
-                                active ? "bg-[var(--accent-light)] text-[var(--accent)]" : "text-[var(--mid)]"
-                            }`}
-                        >
-                            <Icon className="h-5 w-5" />
-                            <span className="max-w-full truncate">{item.label.replace(" Products", "")}</span>
-                        </Link>
-                    );
-                })}
-            </nav>
+
+            <LiquidQuickDock role={role} />
+
+            <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+0.65rem)] lg:hidden">
+                <nav
+                    aria-label="Mobile workspace navigation"
+                    className={`liquid-dock pointer-events-auto mx-auto grid max-w-md gap-1 rounded-[1.6rem] p-1.5 ${
+                        mobileNavItems.length === 4 ? "grid-cols-4" : "grid-cols-5"
+                    }`}
+                >
+                    {mobileNavItems.map((item) => {
+                        const Icon = item.icon;
+                        const active = isActive(item.href);
+                        return (
+                            <Link
+                                key={item.href}
+                                href={item.href}
+                                className={`relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-2xl px-1.5 py-2 text-[11px] font-bold transition-all duration-200 active:scale-95 ${
+                                    active
+                                        ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-[0_10px_24px_-6px_rgba(27,79,216,0.6),inset_0_1px_0_rgba(255,255,255,0.4)]"
+                                        : "text-[var(--mid)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
+                                }`}
+                            >
+                                <Icon className="h-[19px] w-[19px]" />
+                                <span className="max-w-full truncate">
+                                    {item.label.replace(" Products", "").replace(" Studio", "")}
+                                </span>
+                            </Link>
+                        );
+                    })}
+                </nav>
+            </div>
         </div>
     );
 }

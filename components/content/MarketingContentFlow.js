@@ -7,6 +7,7 @@ import { supabase } from "../../app/lib/supabase";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage, SectionHeading } from "../DashboardUI";
+import { DateTime12HourISTPicker } from "../client/ScheduleOnCalendarBox";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const POST_INTERVAL_MINUTES = 30;
@@ -17,8 +18,8 @@ function formatISTDateTimeLocal(date = new Date()) {
     const month = String(ist.getUTCMonth() + 1).padStart(2, "0");
     const day = String(ist.getUTCDate()).padStart(2, "0");
     const hour = String(ist.getUTCHours()).padStart(2, "0");
-    const minute = String(ist.getUTCMinutes()).padStart(2, "0");
-    return `${year}-${month}-${day}T${hour}:${minute}`;
+    const minute = String(Math.floor(ist.getUTCMinutes() / 5) * 5).padStart(2, "0");
+    return `${year}-${month}-${day}T${hour}:${minute}:00.000+05:30`;
 }
 
 function automaticScheduleValue(index = 0, base = new Date()) {
@@ -448,15 +449,16 @@ export function MarketingContentFlow() {
                                                 />
                                             </label>
                                         </div>
-                                        <label className="relative">
-                                            <CalendarDays className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-                                            <input
-                                                type="datetime-local"
-                                                className="form-field pl-11"
+                                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/60 p-3">
+                                            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted)]">
+                                                <CalendarDays className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                                Schedule Date &amp; Time (12-Hour IST)
+                                            </div>
+                                            <DateTime12HourISTPicker
                                                 value={post.scheduledFor}
-                                                onChange={(event) => updatePost(post.id, { scheduledFor: event.target.value })}
+                                                onChange={(nextIso) => updatePost(post.id, { scheduledFor: nextIso })}
                                             />
-                                        </label>
+                                        </div>
                                         <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
                                             Auto scheduled: {readableSchedule(post.scheduledFor)} · editable
                                         </p>

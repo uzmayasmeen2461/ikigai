@@ -1,22 +1,26 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
     BadgeIndianRupee,
+    BookOpenCheck,
     CheckCircle2,
     Clock3,
     Loader2,
     Play,
     RefreshCw,
     Send,
+    ShieldCheck,
     UserCheck,
     WalletCards,
+    Wrench,
 } from "lucide-react";
 import { getAuthToken } from "../../app/lib/supabase";
 import { formatINR } from "../../app/lib/pricing";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
-import { EmptyState, FeedbackMessage, SectionHeading, StatCard } from "../DashboardUI";
+import { EmptyState, FeedbackMessage, FilterTabs, SectionHeading, StatCard } from "../DashboardUI";
 
 const taskTemplates = [
     {
@@ -343,12 +347,133 @@ function AllTasksList({ tasks }) {
     );
 }
 
+function WorkerUpiCard({ onSaved }) {
+    const [upiId, setUpiId] = useState("");
+    const [savedUpi, setSavedUpi] = useState("");
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [message, setMessage] = useState({ type: "", text: "" });
+
+    useEffect(() => {
+        let active = true;
+        async function loadUpi() {
+            try {
+                const token = await getAuthToken();
+                const response = await fetch("/api/partner/payout-profile", {
+                    headers: { Authorization: `Bearer ${token}` },
+                    cache: "no-store",
+                });
+                const result = await response.json().catch(() => ({}));
+                if (active && response.ok) {
+                    setUpiId(result.upi_id || "");
+                    setSavedUpi(result.upi_id || "");
+                }
+            } finally {
+                if (active) setLoading(false);
+            }
+        }
+        loadUpi();
+        return () => { active = false; };
+    }, []);
+
+    const saveUpi = async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        setMessage({ type: "", text: "" });
+        try {
+            const token = await getAuthToken();
+            const response = await fetch("/api/partner/payout-profile", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ upi_id: upiId }),
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+                setMessage({ type: "error", text: result.error || "Could not save UPI ID." });
+                return;
+            }
+            setSavedUpi(result.upi_id || upiId.trim().toLowerCase());
+            setUpiId(result.upi_id || upiId.trim().toLowerCase());
+            setMessage({ type: "success", text: "UPI ID saved. Admin payouts will be sent to this UPI ID." });
+            if (onSaved) onSaved();
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <section className="dashboard-panel mb-6 p-5 sm:p-6">
+            <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr] lg:items-center">
+                <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className={`dashboard-badge ${savedUpi ? "badge-green" : "badge-warn"}`}>
+                            {savedUpi ? "UPI Ready for Payouts" : "Add UPI ID to Receive Payouts"}
+                        </span>
+                    </div>
+                    <h2 className="mt-2.5 text-xl font-bold text-[var(--ink)]">
+                        Your UPI Payout Details
+                    </h2>
+                    <p className="mt-1 text-sm text-[var(--mid)]">
+                        Enter the UPI ID where ORVA Admin should send your completed task payments (e.g., <span className="font-semibold text-[var(--ink3)]">yourname@okaxis</span> or <span className="font-semibold text-[var(--ink3)]">9876543210@ybl</span>).
+                    </p>
+                    <form onSubmit={saveUpi} className="mt-4 flex flex-col gap-3 sm:flex-row">
+                        <div className="relative flex-1">
+                            <BadgeIndianRupee className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                            <input
+                                type="text"
+                                className="form-field rounded-full pl-10"
+                                value={upiId}
+                                disabled={loading || saving}
+                                onChange={(event) => setUpiId(event.target.value)}
+                                placeholder={loading ? "Loading UPI ID..." : "name@bank or mobile@upi"}
+                                required
+                            />
+                        </div>
+                        <button type="submit" disabled={loading || saving} className="btn-liquid shrink-0">
+                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+                            {saving ? "Saving..." : savedUpi ? "Update UPI ID" : "Save UPI ID"}
+                        </button>
+                    </form>
+                    <FeedbackMessage type={message.type} className="mt-3">{message.text}</FeedbackMessage>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
+                    <Link
+                        href="/partner/training"
+                        className="interactive-tile flex items-center gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+                    >
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent)]">
+                            <BookOpenCheck className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="font-bold text-[var(--ink)]">Learning Hub (PDFs)</p>
+                            <p className="text-xs text-[var(--mid)]">Step-by-step guides &amp; SOPs</p>
+                        </div>
+                    </Link>
+                    <Link
+                        href="/partner/tools"
+                        className="interactive-tile flex items-center gap-3.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
+                    >
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--success-bg)] text-[var(--success)]">
+                            <Wrench className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                            <p className="font-bold text-[var(--ink)]">Specialist Tools</p>
+                            <p className="text-xs text-[var(--mid)]">Catalog, Studio &amp; Setup helpers</p>
+                        </div>
+                    </Link>
+                </div>
+            </div>
+        </section>
+    );
+}
+
 function OperationsTasksPage({ role }) {
     const admin = role === "admin";
     const [tasks, setTasks] = useState([]);
     const [workers, setWorkers] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [filter, setFilter] = useState("active");
+    const [filter, setFilter] = useState(admin ? "active" : "all");
     const [message, setMessage] = useState({ type: "", text: "" });
 
     const load = useCallback(async () => {
@@ -366,15 +491,51 @@ function OperationsTasksPage({ role }) {
 
     useEffect(() => { queueMicrotask(load); }, [load]);
 
-    const summary = useMemo(() => [
-        { label: "Pending", value: tasks.filter((task) => ["pending", "assigned"].includes(task.status)).length, icon: Clock3, accent: "bg-amber-500" },
-        { label: "Started", value: tasks.filter((task) => ["started", "in_progress"].includes(task.status)).length, icon: Play, accent: "bg-[var(--accent)]" },
-        { label: "Completed", value: tasks.filter((task) => ["completed", "payout_generated", "payout_paid"].includes(task.status)).length, icon: CheckCircle2, accent: "bg-emerald-500" },
-        { label: "Closed", value: tasks.filter((task) => task.status === "closed").length, icon: RefreshCw, accent: "bg-slate-950" },
-    ], [tasks]);
+    const summary = useMemo(() => {
+        const incomingCount = tasks.filter((task) => ["pending", "assigned"].includes(task.status)).length;
+        const performingCount = tasks.filter((task) => ["started", "in_progress"].includes(task.status)).length;
+        const completedCount = tasks.filter((task) => ["completed", "payout_generated", "payout_paid", "closed"].includes(task.status)).length;
+        const totalEarned = tasks
+            .filter((task) => ["completed", "payout_generated", "payout_paid", "closed"].includes(task.status))
+            .reduce((sum, task) => sum + Number(task.payout_amount || 0), 0);
+
+        if (admin) {
+            return [
+                { label: "Pending / Assigned", value: incomingCount, icon: Clock3, accent: "bg-amber-500" },
+                { label: "In Progress", value: performingCount, icon: Play, accent: "bg-[var(--accent)]" },
+                { label: "Completed", value: tasks.filter((task) => ["completed", "payout_generated", "payout_paid"].includes(task.status)).length, icon: CheckCircle2, accent: "bg-emerald-500" },
+                { label: "Closed", value: tasks.filter((task) => task.status === "closed").length, icon: RefreshCw, accent: "bg-slate-950" },
+            ];
+        }
+
+        return [
+            { label: "Incoming Tasks", value: incomingCount, icon: Clock3, accent: "bg-amber-500" },
+            { label: "Performing Now", value: performingCount, icon: Play, accent: "bg-blue-500" },
+            { label: "Completed Tasks", value: completedCount, icon: CheckCircle2, accent: "bg-emerald-500" },
+            { label: "Total Earned", value: formatINR(totalEarned), icon: BadgeIndianRupee, accent: "bg-indigo-500" },
+        ];
+    }, [admin, tasks]);
+
+    const filterOptions = admin
+        ? [
+            { value: "active", label: "Active" },
+            { value: "payout", label: "Payouts" },
+            { value: "closed", label: "Closed" },
+            { value: "all", label: "All Tasks" },
+        ]
+        : [
+            { value: "all", label: "All Tasks" },
+            { value: "incoming", label: "Incoming" },
+            { value: "performing", label: "Performing" },
+            { value: "completed", label: "Completed" },
+            { value: "payout", label: "Payouts" },
+        ];
 
     const filtered = tasks.filter((task) => {
         if (filter === "active") return !["closed", "cancelled"].includes(task.status);
+        if (filter === "incoming") return ["pending", "assigned"].includes(task.status);
+        if (filter === "performing") return ["started", "in_progress"].includes(task.status);
+        if (filter === "completed") return ["completed", "payout_generated", "payout_paid", "closed"].includes(task.status);
         if (filter === "payout") return ["completed", "payout_generated", "payout_paid"].includes(task.status) || task.payout_status !== "not_generated";
         if (filter === "closed") return task.status === "closed";
         return true;
@@ -384,30 +545,34 @@ function OperationsTasksPage({ role }) {
         <AuthGate allowedRoles={role}>
             <DashboardShell
                 role={role}
-                eyebrow={admin ? "Admin" : "Digital Setup Specialist"}
-                title={admin ? "Operations" : "My Tasks"}
-                description={admin ? "Create setup tasks, assign specialists, track progress, and close payouts." : "Start assigned work, update progress, complete tasks, and confirm payout receipt."}
+                eyebrow={admin ? "Admin Control" : "ORVA Worker Dashboard"}
+                title={admin ? "Operations & Task Queue" : "My Tasks & Payouts"}
+                description={admin ? "Create setup tasks, assign workers, track progress, and mark UPI payouts complete." : "Track tasks you receive, work in progress, completed tasks, and manage your UPI ID for payouts."}
             >
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
                 <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {summary.map((item) => <StatCard key={item.label} {...item} />)}
                 </section>
 
+                {!admin ? <WorkerUpiCard onSaved={load} /> : null}
                 {admin ? <div className="mb-6"><TaskCreateForm workers={workers} onCreated={load} /></div> : null}
 
-                <section className="dashboard-panel p-5">
-                    <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-                        <SectionHeading title={admin ? "Task queue" : "Assigned queue"} description={admin ? "Every task has a visible owner, status, payout, and activity record." : "Your updates appear instantly for admin review."} />
-                        <div className="flex flex-wrap gap-2">
-                            {["active", "payout", "closed", "all"].map((item) => (
-                                <button key={item} type="button" onClick={() => setFilter(item)} className={`btn ${filter === item ? "btn-primary" : "btn-secondary"}`}>{pretty(item)}</button>
-                            ))}
-                        </div>
+                <section className="dashboard-panel p-5 sm:p-6">
+                    <div className="mb-5 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+                        <SectionHeading
+                            title={admin ? "Task Queue" : "Your Task Tracker"}
+                            description={admin ? "Every task has a visible owner, status, payout, and activity log." : "Tap Start when you begin a task, Complete when finished, and confirm once your UPI payment arrives."}
+                            className="mb-0"
+                        />
+                        <FilterTabs filters={filterOptions} value={filter} onChange={setFilter} />
                     </div>
                     {loading ? (
                         <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]"><Loader2 className="h-4 w-4 animate-spin" />Loading tasks...</div>
                     ) : !filtered.length ? (
-                        <EmptyState title={admin ? "No operations tasks yet" : "No assigned tasks"} description={admin ? "Create a setup task above to start assigning work." : "Tasks assigned by admin will appear here."} />
+                        <EmptyState
+                            title={admin ? "No matching operations tasks" : "No tasks in this tab yet"}
+                            description={admin ? "Create a setup task above to assign work to a specialist." : "When ORVA Admin assigns a task to you, it will appear right here."}
+                        />
                     ) : (
                         <div className="grid gap-4">
                             {filtered.map((task) => <TaskCard key={task.id} task={task} workers={workers} role={role} onAction={load} />)}

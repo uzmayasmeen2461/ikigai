@@ -116,3 +116,81 @@ export async function publishProductReelToFacebookPage({ product, connection, mo
     const result = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/videos`, params);
     return { externalPostId: result.id, caption, mock: false };
 }
+
+export async function publishCarouselToFacebookPage({ imageUrls = [], caption = "", connection, mockMode = false }) {
+    const cleanUrls = (imageUrls || []).filter((url) => typeof url === "string" && url.trim()).slice(0, 10);
+    if (cleanUrls.length < 2) {
+        throw new Error("Select at least 2 images to publish a Facebook multi-photo carousel post.");
+    }
+    const cleanCaption = String(caption || "").trim();
+    if (mockMode) {
+        return { externalPostId: `${mockExternalPostId(Date.now())}-carousel`, caption: cleanCaption, mock: true };
+    }
+
+    const pageId = connection?.external_account_id;
+    const pageAccessToken = connection?.access_token;
+    if (!pageId || !pageAccessToken) {
+        throw new Error(`${facebookPagePermissionMessage} Reconnect Facebook so ORVA can securely load your Page access token.`);
+    }
+
+    const photoIds = [];
+    for (const imageUrl of cleanUrls) {
+        const uploadParams = new URLSearchParams({
+            access_token: pageAccessToken,
+            url: imageUrl,
+            published: "false",
+        });
+        const uploaded = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/photos`, uploadParams);
+        if (!uploaded.id) throw new Error("Facebook could not upload one of the carousel images.");
+        photoIds.push(uploaded.id);
+    }
+
+    const feedParams = new URLSearchParams({
+        access_token: pageAccessToken,
+        message: cleanCaption,
+    });
+    photoIds.forEach((photoId, index) => {
+        feedParams.set(`attached_media[${index}]`, JSON.stringify({ media_fbid: photoId }));
+    });
+
+    const result = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/feed`, feedParams);
+    return { externalPostId: result.id || result.post_id, caption: cleanCaption, mock: false };
+}
+
+export async function publishStoryToFacebookPage({ mediaUrl = "", mediaKind = "image", caption = "", connection, mockMode = false }) {
+    if (!mediaUrl) throw new Error("Choose or design a Story image before publishing to Facebook.");
+    if (mockMode) {
+        return { externalPostId: `${mockExternalPostId(Date.now())}-story`, mock: true };
+    }
+
+    const pageId = connection?.external_account_id;
+    const pageAccessToken = connection?.access_token;
+    if (!pageId || !pageAccessToken) {
+        throw new Error(`${facebookPagePermissionMessage} Reconnect Facebook so ORVA can securely load your Page access token.`);
+    }
+
+    if (mediaKind === "video") {
+        const params = new URLSearchParams({
+            access_token: pageAccessToken,
+            file_url: mediaUrl,
+            description: String(caption || "").trim(),
+        });
+        const result = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/videos`, params);
+        return { externalPostId: result.id, mock: false };
+    }
+
+    const uploadParams = new URLSearchParams({
+        access_token: pageAccessToken,
+        url: mediaUrl,
+        published: "false",
+    });
+    const uploaded = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/photos`, uploadParams);
+    if (!uploaded.id) throw new Error("Facebook could not upload the Story photo.");
+
+    const storyParams = new URLSearchParams({
+        access_token: pageAccessToken,
+        photo_id: uploaded.id,
+    });
+    const storyResult = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/photo_stories`, storyParams);
+    return { externalPostId: storyResult.post_id || storyResult.id || uploaded.id, mock: false };
+}

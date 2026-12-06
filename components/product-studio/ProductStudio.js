@@ -21,6 +21,7 @@ import { supabase } from "../../app/lib/supabase";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, ErrorState, FeedbackMessage, SectionHeading } from "../DashboardUI";
+import { DateTime12HourISTPicker, istISOFromNow } from "../client/ScheduleOnCalendarBox";
 import { formatINR } from "../../app/lib/pricing";
 import {
     cleanText,
@@ -108,13 +109,7 @@ function downloadText(filename, text, type = "text/plain") {
 }
 
 function datetimeLocalFromNow(minutesFromNow = 30) {
-    const next = new Date(Date.now() + minutesFromNow * 60000);
-    const year = next.getFullYear();
-    const month = String(next.getMonth() + 1).padStart(2, "0");
-    const day = String(next.getDate()).padStart(2, "0");
-    const hour = String(next.getHours()).padStart(2, "0");
-    const minute = String(next.getMinutes()).padStart(2, "0");
-    return `${year}-${month}-${day}T${hour}:${minute}`;
+    return istISOFromNow(minutesFromNow);
 }
 
 function fileToImage(file) {
@@ -1354,18 +1349,16 @@ export function ProductStudio({ role = "client", taskId = "", channel = "", work
                                                             )}
                                                         </div>
                                                         <div className="grid gap-3">
-                                                            <div className="grid gap-3 md:grid-cols-2">
+                                                            <div className="grid gap-3">
                                                                 <input
                                                                     className="form-field"
                                                                     value={draft.title}
                                                                     onChange={(event) => updatePostDraft(product.id, { title: event.target.value })}
                                                                     placeholder="Post title"
                                                                 />
-                                                                <input
-                                                                    className="form-field"
-                                                                    type="datetime-local"
+                                                                <DateTime12HourISTPicker
                                                                     value={draft.scheduledFor}
-                                                                    onChange={(event) => updatePostDraft(product.id, { scheduledFor: event.target.value })}
+                                                                    onChange={(nextIso) => updatePostDraft(product.id, { scheduledFor: nextIso })}
                                                                 />
                                                             </div>
                                                             <textarea

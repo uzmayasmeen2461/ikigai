@@ -69,23 +69,28 @@ export function DashboardCard({ children, interactive = false, className = "" })
     );
 }
 
-export function SectionHeading({ eyebrow, icon: Icon, title, action, className = "" }) {
+export function SectionHeading({ eyebrow, icon: Icon, title, description, action, className = "" }) {
     return (
         <div className={`mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between ${className}`}>
-            <div className="flex min-w-0 gap-4">
-                <div className="mt-1 hidden h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-[rgba(27,79,216,0.14)] bg-[var(--accent-light)] text-[var(--accent)] sm:flex">
-                    {Icon ? <Icon className="h-6 w-6" /> : <MousePointerClick className="h-6 w-6" />}
+            <div className="flex min-w-0 items-start gap-3.5">
+                <div className="mt-0.5 hidden h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[rgba(27,79,216,0.16)] bg-[linear-gradient(135deg,var(--accent-light),rgba(255,255,255,0.6))] text-[var(--accent)] shadow-sm sm:flex">
+                    {Icon ? <Icon className="h-5 w-5" /> : <MousePointerClick className="h-5 w-5" />}
                 </div>
                 <div className="min-w-0">
-                {eyebrow && (
-                    <div className="dashboard-eyebrow">
-                        {Icon && <Icon className="h-3.5 w-3.5" />}
-                        {eyebrow}
-                    </div>
-                )}
-                <h2 className="mt-4 text-2xl font-semibold tracking-[-0.03em] text-slate-950">
-                    {title}
-                </h2>
+                    {eyebrow && (
+                        <div className="dashboard-eyebrow">
+                            {Icon && <Icon className="h-3.5 w-3.5" />}
+                            {eyebrow}
+                        </div>
+                    )}
+                    <h2 className={`${eyebrow ? "mt-2" : "mt-0.5"} text-2xl font-bold tracking-[-0.025em] text-[var(--ink)]`}>
+                        {title}
+                    </h2>
+                    {description ? (
+                        <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--mid)]">
+                            {description}
+                        </p>
+                    ) : null}
                 </div>
             </div>
             {action}
@@ -95,12 +100,12 @@ export function SectionHeading({ eyebrow, icon: Icon, title, action, className =
 
 export function StatCard({ label, value, icon: Icon, accent = "bg-blue-500" }) {
     return (
-        <DashboardCard className="stat-card p-5">
+        <DashboardCard className="stat-card group p-5">
             <div className="flex items-center justify-between gap-4">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-light)] text-[var(--accent)]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent)] shadow-sm transition-transform duration-300 group-hover:scale-105">
                     {Icon && <Icon className="h-5 w-5" />}
                 </div>
-                <span className={`h-2.5 w-2.5 rounded-full ${accent}`} />
+                <span className={`h-2.5 w-2.5 rounded-full ring-4 ring-black/[0.04] ${accent}`} />
             </div>
             <p className="stat-val">
                 {value}
@@ -352,29 +357,31 @@ export function VisualActionCard({
     })();
 
     const content = (
-        <div className={`visual-action-card interactive-tile ${primary ? "visual-action-card-primary" : ""} ${className}`}>
-            <div className="visual-demo" data-visual={visual}>
-                <div className="visual-demo-topbar">
-                    <span />
-                    <span />
-                    <span />
+        <div className={`visual-action-card interactive-tile group flex flex-col justify-between ${primary ? "visual-action-card-primary" : ""} ${className}`}>
+            <div>
+                <div className="visual-demo" data-visual={visual}>
+                    <div className="visual-demo-topbar">
+                        <span />
+                        <span />
+                        <span />
+                    </div>
+                    <div className="visual-demo-screen">
+                        {visualContent}
+                    </div>
                 </div>
-                <div className="visual-demo-screen">
-                    {visualContent}
+                <div className="mt-4 flex items-start gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent)] shadow-sm transition-transform duration-300 group-hover:scale-105">
+                        <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <h3 className="text-lg font-bold leading-tight text-[var(--ink)]">{title}</h3>
+                        {description ? <p className="mt-1.5 text-sm leading-6 text-[var(--mid)]">{description}</p> : null}
+                    </div>
                 </div>
             </div>
-            <div className="mt-4 flex items-start gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-light)] text-[var(--accent)]">
-                    <Icon className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                    <h3 className="text-lg font-bold leading-tight text-[var(--ink)]">{title}</h3>
-                    {description ? <p className="mt-1 text-sm leading-5 text-[var(--mid)]">{description}</p> : null}
-                </div>
-            </div>
-            <span className={primary ? "btn-primary mt-5 w-full" : "btn-secondary mt-5 w-full"}>
+            <span className={primary ? "btn-liquid mt-5 w-full" : "btn-secondary mt-5 w-full rounded-full"}>
                 {action}
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
             </span>
         </div>
     );
@@ -407,16 +414,16 @@ export function ErrorState({ title, message, onRetry, className = "" }) {
 
 export function FilterTabs({ filters, value, onChange }) {
     return (
-        <div className="dashboard-filter-tabs">
-            <Filter className="ml-2 h-4 w-4 text-[var(--muted)]" />
+        <div className="dashboard-filter-tabs rounded-2xl p-1.5 shadow-sm">
+            <Filter className="ml-2 mr-1 h-4 w-4 shrink-0 text-[var(--muted)]" />
             {filters.map((filter) => (
                 <button
                     key={filter.value}
                     type="button"
                     onClick={() => onChange(filter.value)}
-                    className={`rounded-lg px-3 py-2 text-sm font-semibold transition ${
+                    className={`cursor-pointer whitespace-nowrap rounded-xl px-3.5 py-2 text-sm font-semibold transition-all duration-200 ${
                         value === filter.value
-                            ? "bg-[var(--ink)] text-white"
+                            ? "bg-[var(--ink)] text-[var(--white)] shadow-sm"
                             : "text-[var(--mid)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
                     }`}
                 >

@@ -1,5 +1,8 @@
 import { createSupabaseServiceRole, hasSupabaseServiceRoleKey } from "./supabaseServer";
-import { istTodayISO } from "./istDate";
+import { istTodayISO, toISTISOString } from "./istDate";
+
+export const FREE_TRIAL_DAYS = 3;
+const FREE_TRIAL_MS = FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
 
 export const packageSeeds = [
     {
@@ -7,14 +10,13 @@ export const packageSeeds = [
         slug: "free-trial",
         price_amount: 0,
         billing_cycle: "one_time",
-        description: "7 days of ORVA access to try inventory upload, previews, and basic publishing.",
+        description: "3 days of full ORVA access to test product uploads, AI inventory, and social publishing.",
         features: [
-            "7-day free trial",
-            "Inventory upload",
-            "Product photo + price flow",
+            "3-day free trial",
+            "Mobile photo upload + AI inventory",
+            "Reel, Carousel & Story Studios",
             "Preview Studio",
-            "Basic social content",
-            "Manual admin approval after trial",
+            "Contact admin after 3 days to activate",
         ],
     },
     {
@@ -117,39 +119,198 @@ export async function getTrialPackage(supabase) {
     return packages.find((item) => item.slug === "free-trial") || null;
 }
 
+function isTrialSubscriptionRow(sub = {}) {
+    const slug = String(sub?.packages?.slug || "").toLowerCase();
+    const name = String(sub?.packages?.name || "").toLowerCase();
+    if (slug === "free-trial" || name.includes("free trial")) return true;
+    if (!sub?.package_id && Number(sub?.packages?.price_amount || 0) === 0 && sub?.end_date) return true;
+    return false;
+}
+
+function endOfIstDayMs(dateStr) {
+    if (!dateStr) return null;
+    const parsed = new Date(`${String(dateStr).slice(0, 10)}T23:59:59+05:30`);
+    return Number.isFinite(parsed.getTime()) ? parsed.getTime() : null;
+}
+
+function daysBetweenDateStrings(startStr, endStr) {
+    if (!startStr || !endStr) return 0;
+    const a = new Date(`${String(startStr).slice(0, 10)}T00:00:00Z`).getTime();
+    const b = new Date(`${String(endStr).slice(0, 10)}T00:00:00Z`).getTime();
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+    return Math.round((b - a) / (24 * 60 * 60 * 1000));
+}
+
+function remainingBreakdown(endsAtMs) {
+    const remainingMs = Math.max(0, endsAtMs - Date.now());
+    const totalHours = Math.ceil(remainingMs / (60 * 60 * 1000));
+    const daysRemaining = Math.floor(remainingMs / (24 * 60 * 60 * 1000));
+    const hoursRemaining = Math.max(0, Math.ceil((remainingMs - daysRemaining * 24 * 60 * 60 * 1000) / (60 * 60 * 1000)));
+    return { remainingMs, totalHours, daysRemaining, hoursRemaining };
+}
+
 export async function getClientSubscription(supabase, clientId) {
+    const access = await evaluateClientAccess(supabase, clientId, { createIfMissing: false });
+    return access.accessGranted ? access.subscription : null;
+}
+
+export async function evaluateClientAccess(
+    supabase,
+    clientId,
+    { email = null, phone = null, userCreatedAt = null, createIfMissing = true } = {}
+) {
     const today = istTodayISO();
-    const { data } = await supabase
+    const { data: rows } = await supabase
         .from("subscriptions")
         .select("*, packages(name, slug, price_amount, billing_cycle)")
         .eq("client_id", clientId)
-        .eq("status", "active")
-        .or(`end_date.is.null,end_date.gte.${today}`)
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(10);
 
-    return data || null;
-}
+    const subscriptions = rows || [];
 
-export async function ensureTrialSubscription(supabase, clientId, values = {}) {
-    const activeSubscription = await getClientSubscription(supabase, clientId);
-    if (activeSubscription) return activeSubscription;
+    // 1. Check for an active paid / admin-activated subscription first.
+    const activePaid = subscriptions.find((sub) => {
+        if (sub.status !== "active") return false;
+        if (isTrialSubscriptionRow(sub)) return false;
+        if (sub.end_date && String(sub.end_date).slice(0, 10) < today) return false;
+        return true;
+    });
+
+    if (activePaid) {
+        return {
+            accessGranted: true,
+            isPaid: true,
+            isTrial: false,
+            trialExpired: false,
+            daysRemaining: activePaid.end_date ? Math.max(0, daysBetweenDateStrings(today, activePaid.end_date)) : null,
+            hoursRemaining: null,
+            trialEndsAt: activePaid.end_date || null,
+            planName: activePaid.packages?.name || "ORVA Active Plan",
+            subscription: activePaid,
+        };
+    }
+
+    // 2. Check existing free-trial subscription (never auto-renew an expired trial).
+    const existingTrial = subscriptions.find((sub) => isTrialSubscriptionRow(sub));
+    if (existingTrial) {
+        if (existingTrial.status !== "active") {
+            return {
+                accessGranted: false,
+                isPaid: false,
+                isTrial: true,
+                trialExpired: true,
+                daysRemaining: 0,
+                hoursRemaining: 0,
+                trialEndsAt: existingTrial.end_date || existingTrial.created_at,
+                planName: existingTrial.packages?.name || "ORVA 3-Day Free Trial",
+                subscription: existingTrial,
+            };
+        }
+
+        const spanDays = daysBetweenDateStrings(existingTrial.start_date, existingTrial.end_date);
+        const createdMs = new Date(existingTrial.created_at || Date.now()).getTime();
+        const endDayMs = endOfIstDayMs(existingTrial.end_date);
+        // If an admin extended the trial beyond the standard 3-day span, honor end_date;
+        // otherwise use exact 72 hours from creation (or end_date if shorter).
+        let trialEndsAtMs = createdMs + FREE_TRIAL_MS;
+        if (endDayMs && spanDays > FREE_TRIAL_DAYS) {
+            trialEndsAtMs = endDayMs;
+        } else if (endDayMs && endDayMs < trialEndsAtMs) {
+            trialEndsAtMs = endDayMs;
+        }
+
+        if (Date.now() >= trialEndsAtMs) {
+            await supabase
+                .from("subscriptions")
+                .update({ status: "expired" })
+                .eq("id", existingTrial.id)
+                .catch(() => null);
+
+            return {
+                accessGranted: false,
+                isPaid: false,
+                isTrial: true,
+                trialExpired: true,
+                daysRemaining: 0,
+                hoursRemaining: 0,
+                trialEndsAt: new Date(trialEndsAtMs).toISOString(),
+                planName: existingTrial.packages?.name || "ORVA 3-Day Free Trial",
+                subscription: { ...existingTrial, status: "expired" },
+            };
+        }
+
+        const { daysRemaining, hoursRemaining } = remainingBreakdown(trialEndsAtMs);
+        return {
+            accessGranted: true,
+            isPaid: false,
+            isTrial: true,
+            trialExpired: false,
+            daysRemaining,
+            hoursRemaining,
+            trialEndsAt: new Date(trialEndsAtMs).toISOString(),
+            planName: existingTrial.packages?.name || "ORVA 3-Day Free Trial",
+            subscription: existingTrial,
+        };
+    }
+
+    // 3. If they had an expired/cancelled paid plan and no trial, block access.
+    if (subscriptions.length > 0) {
+        return {
+            accessGranted: false,
+            isPaid: false,
+            isTrial: false,
+            trialExpired: true,
+            daysRemaining: 0,
+            hoursRemaining: 0,
+            trialEndsAt: subscriptions[0].end_date || null,
+            planName: subscriptions[0].packages?.name || "ORVA Subscription",
+            subscription: subscriptions[0],
+        };
+    }
+
+    // 4. First-time business owner joiner: provision a one-time 3-day free trial.
+    let anchorDate = userCreatedAt ? new Date(userCreatedAt) : null;
+    if (!anchorDate || !Number.isFinite(anchorDate.getTime())) {
+        const authUser = await supabase.auth.admin?.getUserById(clientId).catch(() => null);
+        const createdAt = authUser?.data?.user?.created_at;
+        anchorDate = createdAt ? new Date(createdAt) : new Date();
+    }
+    if (!Number.isFinite(anchorDate.getTime())) {
+        anchorDate = new Date();
+    }
+
+    const trialEndsAtMs = anchorDate.getTime() + FREE_TRIAL_MS;
+    const alreadyExpired = Date.now() >= trialEndsAtMs;
+
+    if (!createIfMissing) {
+        const { daysRemaining, hoursRemaining } = remainingBreakdown(trialEndsAtMs);
+        return {
+            accessGranted: !alreadyExpired,
+            isPaid: false,
+            isTrial: true,
+            trialExpired: alreadyExpired,
+            daysRemaining,
+            hoursRemaining,
+            trialEndsAt: new Date(trialEndsAtMs).toISOString(),
+            planName: "ORVA 3-Day Free Trial",
+            subscription: null,
+        };
+    }
 
     const trialPackage = await getTrialPackage(supabase);
-    const start = istTodayISO();
-    const end = new Date(`${start}T00:00:00.000Z`);
-    end.setUTCDate(end.getUTCDate() + 6);
+    const startDate = toISTISOString(anchorDate).slice(0, 10);
+    const endDate = toISTISOString(new Date(trialEndsAtMs)).slice(0, 10);
 
     const subscriptionValues = {
         client_id: clientId,
-        package_id: trialPackage?.id || null,
+        package_id: trialPackage?.id && trialPackage.id !== "free-trial" ? trialPackage.id : null,
         application_id: null,
-        status: "active",
-        start_date: start,
-        end_date: end.toISOString().slice(0, 10),
-        activated_email: values.email || null,
-        activated_phone: values.phone || null,
+        status: alreadyExpired ? "expired" : "active",
+        start_date: startDate,
+        end_date: endDate,
+        activated_email: email || null,
+        activated_phone: phone || null,
     };
 
     let { data, error } = await supabase
@@ -169,8 +330,23 @@ export async function ensureTrialSubscription(supabase, clientId, values = {}) {
         error = fallback.error;
     }
 
-    if (error) return null;
-    return data || null;
+    const { daysRemaining, hoursRemaining } = remainingBreakdown(trialEndsAtMs);
+    return {
+        accessGranted: !alreadyExpired,
+        isPaid: false,
+        isTrial: true,
+        trialExpired: alreadyExpired,
+        daysRemaining: alreadyExpired ? 0 : daysRemaining,
+        hoursRemaining: alreadyExpired ? 0 : hoursRemaining,
+        trialEndsAt: new Date(trialEndsAtMs).toISOString(),
+        planName: data?.packages?.name || "ORVA 3-Day Free Trial",
+        subscription: data || null,
+    };
+}
+
+export async function ensureTrialSubscription(supabase, clientId, values = {}) {
+    const access = await evaluateClientAccess(supabase, clientId, values);
+    return access.accessGranted ? access.subscription : null;
 }
 
 export async function getLatestClientApplication(supabase, clientId) {
@@ -191,14 +367,20 @@ export async function requireActiveSubscription(userId) {
     }
 
     const supabase = createSupabaseServiceRole();
-    const subscription = await ensureTrialSubscription(supabase, userId);
-    if (!subscription) {
+    const role = await getUserRole(supabase, userId);
+    if (role === "admin" || role === "partner") {
+        return { ok: true, subscription: { status: "active", packages: { slug: "managed", name: "ORVA Staff" } } };
+    }
+
+    const access = await evaluateClientAccess(supabase, userId);
+    if (!access.accessGranted) {
         return {
             ok: false,
             status: 402,
-            error: "Your ORVA account is pending admin approval. Publishing and exports unlock after activation.",
+            trialExpired: access.trialExpired,
+            error: "Your 3-day ORVA free trial has ended. Please contact the ORVA Admin to complete payment and activate your account.",
         };
     }
 
-    return { ok: true, subscription };
+    return { ok: true, subscription: access.subscription, access };
 }

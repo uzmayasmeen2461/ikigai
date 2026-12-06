@@ -23,13 +23,15 @@ import { formatINR, getServicePricing } from "../app/lib/pricing";
 function formatDate(value) {
     if (!value) return "Not available";
 
-    return new Intl.DateTimeFormat("en-IN", {
+    return `${new Intl.DateTimeFormat("en-IN", {
         day: "numeric",
         month: "short",
         year: "numeric",
         hour: "numeric",
         minute: "2-digit",
-    }).format(new Date(value));
+        hour12: true,
+        timeZone: "Asia/Kolkata",
+    }).format(new Date(value))} IST`;
 }
 
 function SuccessSkeleton() {

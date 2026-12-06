@@ -1,52 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Copy, Download, Loader2, Music, Play, SlidersHorizontal, Sparkles, Trash2, Upload, Volume2 } from "lucide-react";
-import { supabase } from "../../../app/lib/supabase";
-import { formatINR } from "../../../app/lib/pricing";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+    ArrowLeft,
+    ArrowRight,
+    Check,
+    CheckCircle2,
+    Copy,
+    Download,
+    Film,
+    ImagePlus,
+    Loader2,
+    Send,
+    Sparkles,
+    Upload,
+    Volume2,
+} from "lucide-react";
 import { productName } from "../../../app/lib/inventory";
-import { reelMusicLibrary, reelMusicStyles, reelTemplates } from "../../../app/lib/reels";
+import { formatINR } from "../../../app/lib/pricing";
+import { reelMusicLibrary, reelTemplates } from "../../../app/lib/reels";
+import { getAuthToken } from "../../../app/lib/supabase";
 import { AuthGate } from "../../AuthGate";
 import { DashboardShell } from "../../DashboardShell";
-import { FeedbackMessage, SectionHeading } from "../../DashboardUI";
-
-const emptyReelDraft = {
-    name: "ORVA Reel",
-    price: "",
-    reel_video_url: "",
-    reel_audio_url: "",
-    reel_audio_track_name: "",
-    reel_thumbnail_url: "",
-    reel_hook: "New arrival for you",
-    reel_caption: "",
-    reel_hashtags: "#ShopLocal #SmallBusiness #NewArrival #ORVA",
-    reel_cta: "DM to order",
-    reel_status: "not_created",
-};
-
-const videoFilterOptions = {
-    natural: { label: "Natural", filter: "none" },
-    bright: { label: "Bright", filter: "brightness(1.14) contrast(1.06) saturate(1.04)" },
-    warm: { label: "Warm", filter: "brightness(1.06) sepia(0.16) saturate(1.18)" },
-    crisp: { label: "Crisp", filter: "contrast(1.18) saturate(1.12)" },
-};
-
-function useToken() {
-    return useCallback(async () => {
-        const { data } = await supabase.auth.getSession();
-        return data.session?.access_token || "";
-    }, []);
-}
-
-async function readJson(response) {
-    const text = await response.text();
-    if (!text) return {};
-    try {
-        return JSON.parse(text);
-    } catch {
-        return { error: "The server returned an invalid response." };
-    }
-}
+import { EmptyState, FeedbackMessage } from "../../DashboardUI";
+import { MusicPicker } from "../MusicPicker";
+import { ScheduleOnCalendarBox } from "../ScheduleOnCalendarBox";
 
 function mediaRecorderOptions() {
     if (typeof window === "undefined" || typeof window.MediaRecorder === "undefined") return undefined;
@@ -58,10 +37,6 @@ function mediaRecorderOptions() {
     return mimeType ? { mimeType } : undefined;
 }
 
-function canMixAudio() {
-    return typeof window !== "undefined" && Boolean(window.AudioContext || window.webkitAudioContext);
-}
-
 function loadAudioElement(url) {
     return new Promise((resolve, reject) => {
         const audio = document.createElement("audio");
@@ -70,7 +45,7 @@ function loadAudioElement(url) {
         audio.loop = true;
         audio.oncanplaythrough = () => resolve(audio);
         audio.onloadedmetadata = () => resolve(audio);
-        audio.onerror = () => reject(new Error("Could not load the selected music. Try uploading the audio again."));
+        audio.onerror = () => reject(new Error("Could not load selected music track."));
         audio.src = url;
     });
 }
@@ -84,11 +59,16 @@ async function prepareCanvasRecording(canvas, audioUrl = "") {
             stop: () => canvasStream.getTracks().forEach((track) => track.stop()),
         };
     }
-    if (!canMixAudio()) {
-        throw new Error("Your browser does not support mixing music into reels. Download the video and add music manually.");
-    }
 
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) {
+        return {
+            stream: canvasStream,
+            start: async () => {},
+            stop: () => canvasStream.getTracks().forEach((track) => track.stop()),
+        };
+    }
+
     const audio = await loadAudioElement(audioUrl);
     const audioContext = new AudioContextClass();
     const source = audioContext.createMediaElementSource(audio);
@@ -118,44 +98,45 @@ async function prepareCanvasRecording(canvas, audioUrl = "") {
     };
 }
 
-function reelCaptionText(reel = {}) {
-    const name = productName(reel);
-    const priceText = reel.price ? ` at ${formatINR(reel.price)}` : "";
-    return [
-        reel.reel_hook || "New arrival for you",
-        reel.reel_caption || `${name} is now available${priceText}.\nA clean pick for customers who love local businesses.\nMessage us to order today.`,
-        reel.reel_cta || "DM to order",
-        reel.reel_hashtags || "#ShopLocal #SmallBusiness #NewArrival #ORVA",
-    ].filter(Boolean).join("\n\n");
-}
-
-async function imageFromUrl(url) {
-    if (typeof window === "undefined" || typeof window.Image !== "function") {
-        throw new Error("Image loading is only available in the browser.");
-    }
+function loadImageElement(url) {
     return new Promise((resolve, reject) => {
-        const image = new window.Image();
-        image.crossOrigin = "anonymous";
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error("Could not load one of the inventory images. Use public product image URLs before creating a reel."));
-        image.src = url;
+        const img = new window.Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("Could not load product photo for reel rendering."));
+        img.src = url;
     });
 }
 
-async function createSlideshowVideo(products = [], onProgress = () => {}, audioUrl = "") {
-    if (typeof window === "undefined" || typeof document === "undefined" || typeof window.MediaRecorder === "undefined") {
-        throw new Error("Your browser does not support in-browser reel creation. Upload a video instead.");
+function paletteForTemplate(templateId) {
+    if (templateId === "luxury-showcase") return { bg: "#050B17", accent: "#E5C17B", badgeBg: "#E5C17B", badgeText: "#050B17" };
+    if (templateId === "festival-offer") return { bg: "#260E1A", accent: "#FBBF24", badgeBg: "#FBBF24", badgeText: "#260E1A" };
+    if (templateId === "best-sellers") return { bg: "#0A1328", accent: "#93C5FD", badgeBg: "#3B82F6", badgeText: "#FFFFFF" };
+    if (templateId === "new-arrival") return { bg: "#071827", accent: "#5EEAD4", badgeBg: "#FFFFFF", badgeText: "#0F1923" };
+    return { bg: "#081A36", accent: "#7DD3FC", badgeBg: "#1B4FD8", badgeText: "#FFFFFF" };
+}
+
+async function renderTemplateReelVideo({ products, templateId, hookText, ctaText, offerBadge, audioUrl, onProgress }) {
+    if (typeof window === "undefined" || typeof window.MediaRecorder === "undefined") {
+        throw new Error("Your browser does not support in-browser reel rendering. Please upload a video in Step 1 instead.");
     }
 
-    const selected = products.filter((product) => product.cleaned_image_url || product.image_url).slice(0, 8);
-    if (!selected.length) throw new Error("Add product images before creating a reel from inventory images.");
+    const selected = products.filter((p) => p.cleaned_image_url || p.image_url).slice(0, 8);
+    if (!selected.length) throw new Error("Choose at least 1 product photo first.");
 
     const canvas = document.createElement("canvas");
     canvas.width = 720;
     canvas.height = 1280;
-    const context = canvas.getContext("2d");
-    if (!context || typeof canvas.captureStream !== "function") {
-        throw new Error("Your browser does not support in-browser reel creation. Upload a video instead.");
+    const ctx = canvas.getContext("2d");
+    if (!ctx || typeof canvas.captureStream !== "function") {
+        throw new Error("Your browser does not support canvas video recording.");
+    }
+
+    const palette = paletteForTemplate(templateId);
+    const loadedImages = [];
+    for (const item of selected) {
+        const img = await loadImageElement(item.cleaned_image_url || item.image_url);
+        loadedImages.push({ product: item, img });
     }
 
     const recording = await prepareCanvasRecording(canvas, audioUrl);
@@ -167,1155 +148,895 @@ async function createSlideshowVideo(products = [], onProgress = () => {}, audioU
     const done = new Promise((resolve) => {
         recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
     });
+
     recorder.start();
     await recording.start();
 
-    for (let index = 0; index < selected.length; index += 1) {
-        const product = selected[index];
-        const image = await imageFromUrl(product.cleaned_image_url || product.image_url);
-        context.fillStyle = "#071827";
-        context.fillRect(0, 0, canvas.width, canvas.height);
+    const framesPerSlide = 36;
+    const totalFrames = loadedImages.length * framesPerSlide + 24;
+    let renderedFrames = 0;
 
-        const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
-        const width = image.width * scale;
-        const height = image.height * scale;
-        context.drawImage(image, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    for (let slideIdx = 0; slideIdx < loadedImages.length; slideIdx += 1) {
+        const { product, img } = loadedImages[slideIdx];
+        const title = productName(product);
+        const priceLabel = Number(product.price || 0) > 0 ? formatINR(product.price) : "";
 
-        const gradient = context.createLinearGradient(0, canvas.height * 0.55, 0, canvas.height);
-        gradient.addColorStop(0, "rgba(0,0,0,0)");
-        gradient.addColorStop(1, "rgba(0,0,0,0.82)");
-        context.fillStyle = gradient;
-        context.fillRect(0, 0, canvas.width, canvas.height);
+        for (let frame = 0; frame < framesPerSlide; frame += 1) {
+            const progress = frame / framesPerSlide;
+            const zoom = 1 + progress * 0.08;
 
-        context.fillStyle = "white";
-        context.font = "bold 52px Inter, system-ui, sans-serif";
-        context.fillText(productName(product).slice(0, 26), 52, 1050);
-        context.font = "bold 40px Inter, system-ui, sans-serif";
-        context.fillStyle = "#7CE7F2";
-        context.fillText(formatINR(product.price || 0), 52, 1110);
-        context.font = "bold 30px Inter, system-ui, sans-serif";
-        context.fillStyle = "white";
-        context.fillText("DM to order", 52, 1172);
+            ctx.fillStyle = palette.bg;
+            ctx.fillRect(0, 0, 720, 1280);
 
-        onProgress(Math.round(((index + 1) / selected.length) * 92));
-        await new Promise((resolve) => setTimeout(resolve, 1400));
-    }
+            const baseScale = Math.max(720 / img.width, 1280 / img.height) * zoom;
+            const drawW = img.width * baseScale;
+            const drawH = img.height * baseScale;
+            ctx.drawImage(img, (720 - drawW) / 2, (1280 - drawH) / 2, drawW, drawH);
 
-    recorder.stop();
-    const blob = await done;
-    recording.stop();
-    return blob;
-}
+            const grad = ctx.createLinearGradient(0, 560, 0, 1280);
+            grad.addColorStop(0, "rgba(0,0,0,0.05)");
+            grad.addColorStop(1, "rgba(5,10,20,0.9)");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 720, 1280);
 
-function drawWrappedText(context, text, x, y, maxWidth, lineHeight, maxLines = 3) {
-    const words = String(text || "").split(/\s+/).filter(Boolean);
-    let line = "";
-    let lines = 0;
-    for (let index = 0; index < words.length; index += 1) {
-        const testLine = line ? `${line} ${words[index]}` : words[index];
-        if (context.measureText(testLine).width > maxWidth && line) {
-            context.fillText(line, x, y + lines * lineHeight);
-            line = words[index];
-            lines += 1;
-            if (lines >= maxLines) return;
-        } else {
-            line = testLine;
-        }
-    }
-    if (line && lines < maxLines) context.fillText(line, x, y + lines * lineHeight);
-}
-
-function templatePalette(templateId) {
-    if (templateId === "luxury-showcase") return { bg: "#050B17", accent: "#D6B86A", glow: "rgba(214,184,106,0.32)" };
-    if (templateId === "festival-offer") return { bg: "#230D18", accent: "#FFB84D", glow: "rgba(255,184,77,0.36)" };
-    if (templateId === "premium-sale") return { bg: "#071827", accent: "#7CE7F2", glow: "rgba(124,231,242,0.34)" };
-    if (templateId === "best-sellers") return { bg: "#08111F", accent: "#9BA8FF", glow: "rgba(155,168,255,0.34)" };
-    return { bg: "#071827", accent: "#7CE7F2", glow: "rgba(124,231,242,0.34)" };
-}
-
-async function createPremiumTemplateVideo(products = [], settings = {}, onProgress = () => {}) {
-    if (typeof window === "undefined" || typeof document === "undefined" || typeof window.MediaRecorder === "undefined") {
-        throw new Error("Your browser does not support premium reel rendering. Download the basic reel instead.");
-    }
-
-    const selected = products.filter((product) => product.cleaned_image_url || product.image_url).slice(0, 8);
-    if (!selected.length) throw new Error("Select product images before generating a premium reel.");
-
-    const template = settings.template || reelTemplates[0];
-    const palette = templatePalette(template.id);
-    const showPriceOverlay = settings.showPriceOverlay !== false;
-    const showOfferBadge = settings.showOfferBadge !== false;
-    const showWatermark = settings.showWatermark !== false;
-    const canvas = document.createElement("canvas");
-    canvas.width = 720;
-    canvas.height = 1280;
-    const context = canvas.getContext("2d");
-    if (!context || typeof canvas.captureStream !== "function") {
-        throw new Error("Your browser does not support premium reel rendering. Download the basic reel instead.");
-    }
-
-    const recording = await prepareCanvasRecording(canvas, settings.audioUrl || "");
-    const recorder = new window.MediaRecorder(recording.stream, mediaRecorderOptions());
-    const chunks = [];
-    recorder.ondataavailable = (event) => {
-        if (event.data?.size) chunks.push(event.data);
-    };
-    const done = new Promise((resolve) => {
-        recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
-    });
-
-    const images = [];
-    for (const product of selected) {
-        images.push({ product, image: await imageFromUrl(product.cleaned_image_url || product.image_url) });
-    }
-
-    const fps = 30;
-    const hookFrames = fps * 1.25;
-    const slideFrames = fps * 1.45;
-    const endFrames = fps * 1.35;
-    const totalFrames = hookFrames + images.length * slideFrames + endFrames;
-    recorder.start();
-    await recording.start();
-
-    const drawBackground = () => {
-        const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height);
-        gradient.addColorStop(0, palette.bg);
-        gradient.addColorStop(0.58, "#0A2132");
-        gradient.addColorStop(1, "#101A38");
-        context.fillStyle = gradient;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.fillStyle = palette.glow;
-        context.beginPath();
-        context.arc(570, 230, 220, 0, Math.PI * 2);
-        context.fill();
-        context.fillStyle = "rgba(255,255,255,0.035)";
-        for (let x = 0; x < canvas.width; x += 56) context.fillRect(x, 0, 1, canvas.height);
-        for (let y = 0; y < canvas.height; y += 56) context.fillRect(0, y, canvas.width, 1);
-    };
-
-    const drawBrand = () => {
-        if (!showWatermark) return;
-        context.save();
-        context.globalAlpha = 0.72;
-        context.fillStyle = "rgba(255,255,255,0.14)";
-        context.beginPath();
-        context.roundRect(44, 44, 118, 42, 20);
-        context.fill();
-        context.fillStyle = "#FFFFFF";
-        context.font = "bold 22px Inter, system-ui, sans-serif";
-        context.fillText("ORVA", 70, 72);
-        context.restore();
-    };
-
-    const drawHook = (frame) => {
-        drawBackground();
-        drawBrand();
-        const pulse = 1 + Math.sin((frame / hookFrames) * Math.PI) * 0.04;
-        context.save();
-        context.translate(canvas.width / 2, canvas.height / 2);
-        context.scale(pulse, pulse);
-        context.fillStyle = "rgba(255,255,255,0.12)";
-        context.beginPath();
-        context.roundRect(-260, -150, 520, 300, 32);
-        context.fill();
-        context.fillStyle = "#FFFFFF";
-        context.font = "bold 58px Inter, system-ui, sans-serif";
-        context.textAlign = "center";
-        drawWrappedText(context, settings.hookText || template.hookText, -220, -42, 440, 66, 3);
-        context.fillStyle = palette.accent;
-        context.font = "bold 26px Inter, system-ui, sans-serif";
-        context.fillText(template.name, 0, 122);
-        context.restore();
-    };
-
-    const drawProduct = ({ product, image }, localFrame, globalFrame) => {
-        drawBackground();
-        const progress = Math.min(1, localFrame / slideFrames);
-        const fadeIn = Math.min(1, progress * 6);
-        const fadeOut = progress > 0.82 ? Math.max(0, 1 - ((progress - 0.82) / 0.18)) : 1;
-        const alpha = Math.min(fadeIn, fadeOut);
-        const scale = Math.max(canvas.width / image.width, canvas.height / image.height) * (1.02 + progress * 0.08);
-        const width = image.width * scale;
-        const height = image.height * scale;
-        const pan = Math.sin(progress * Math.PI) * 28;
-
-        context.save();
-        context.globalAlpha = alpha;
-        context.drawImage(image, (canvas.width - width) / 2 + pan, (canvas.height - height) / 2 - pan * 0.35, width, height);
-        context.restore();
-
-        const overlay = context.createLinearGradient(0, canvas.height * 0.48, 0, canvas.height);
-        overlay.addColorStop(0, "rgba(0,0,0,0)");
-        overlay.addColorStop(0.66, "rgba(0,0,0,0.55)");
-        overlay.addColorStop(1, "rgba(0,0,0,0.86)");
-        context.fillStyle = overlay;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-
-        if (showOfferBadge) {
-            context.fillStyle = palette.accent;
-            context.beginPath();
-            context.roundRect(48, 148, 212, 48, 22);
-            context.fill();
-            context.fillStyle = "#071827";
-            context.font = "bold 23px Inter, system-ui, sans-serif";
-            context.fillText(template.styleLabel, 68, 180);
-        }
-
-        drawBrand();
-        context.fillStyle = "#FFFFFF";
-        context.font = "bold 52px Inter, system-ui, sans-serif";
-        drawWrappedText(context, productName(product), 50, 1008, 610, 58, 2);
-        if (showPriceOverlay) {
-            context.fillStyle = palette.accent;
-            context.font = "bold 42px Inter, system-ui, sans-serif";
-            context.fillText(formatINR(product.price || 0), 50, 1135);
-        }
-        context.fillStyle = "#FFFFFF";
-        context.font = "bold 30px Inter, system-ui, sans-serif";
-        context.fillText(settings.ctaText || template.ctaText, 50, 1198);
-        onProgress(Math.min(92, Math.round((globalFrame / totalFrames) * 94)));
-    };
-
-    const drawEndCard = (frame) => {
-        drawBackground();
-        drawBrand();
-        context.fillStyle = "#FFFFFF";
-        context.font = "bold 58px Inter, system-ui, sans-serif";
-        context.textAlign = "center";
-        drawWrappedText(context, settings.ctaText || template.ctaText, canvas.width / 2 - 250, 520, 500, 68, 3);
-        context.fillStyle = palette.accent;
-        context.font = "bold 26px Inter, system-ui, sans-serif";
-        context.fillText(settings.musicStyle === "no_music" ? "Ready to share" : `${settings.musicStyle || template.musicStyle} music placeholder`, canvas.width / 2, 745);
-        context.textAlign = "start";
-        onProgress(Math.min(96, Math.round(((totalFrames - endFrames + frame) / totalFrames) * 94)));
-    };
-
-    for (let frame = 0; frame < totalFrames; frame += 1) {
-        if (frame < hookFrames) {
-            drawHook(frame);
-        } else if (frame >= hookFrames + images.length * slideFrames) {
-            drawEndCard(frame - hookFrames - images.length * slideFrames);
-        } else {
-            const slideIndex = Math.floor((frame - hookFrames) / slideFrames);
-            const localFrame = frame - hookFrames - slideIndex * slideFrames;
-            drawProduct(images[slideIndex], localFrame, frame);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 1000 / fps));
-    }
-
-    recorder.stop();
-    const blob = await done;
-    recording.stop();
-    return blob;
-}
-
-function loadVideoElement(url) {
-    return new Promise((resolve, reject) => {
-        const video = document.createElement("video");
-        video.crossOrigin = "anonymous";
-        video.muted = true;
-        video.playsInline = true;
-        video.preload = "auto";
-        video.onloadedmetadata = () => resolve(video);
-        video.onerror = () => reject(new Error("Could not load this video for editing. Try uploading the video again."));
-        video.src = url;
-    });
-}
-
-function seekVideo(video, time) {
-    return new Promise((resolve, reject) => {
-        const timeout = window.setTimeout(() => reject(new Error("Could not prepare the selected video clip.")), 8000);
-        video.onseeked = () => {
-            window.clearTimeout(timeout);
-            resolve();
-        };
-        video.currentTime = time;
-    });
-}
-
-async function captureVideoFrame(videoUrl) {
-    if (typeof window === "undefined" || typeof document === "undefined") {
-        throw new Error("Video analysis is only available in the browser.");
-    }
-    const video = await loadVideoElement(videoUrl);
-    const targetTime = Math.min(Math.max(0.6, Number(video.duration || 1) * 0.2), Math.max(0, Number(video.duration || 1) - 0.1));
-    await seekVideo(video, targetTime);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = 720;
-    canvas.height = 1280;
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Could not prepare a preview frame for AI.");
-
-    context.fillStyle = "#071827";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
-    const width = video.videoWidth * scale;
-    const height = video.videoHeight * scale;
-    context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-
-    return canvas.toDataURL("image/jpeg", 0.82);
-}
-
-async function createEditedVideo(reel, options, onProgress = () => {}) {
-    if (typeof window === "undefined" || typeof document === "undefined" || typeof window.MediaRecorder === "undefined") {
-        throw new Error("Your browser does not support in-browser video editing.");
-    }
-    if (!reel?.reel_video_url) throw new Error("Upload a reel video before editing.");
-
-    const video = await loadVideoElement(reel.reel_video_url);
-    const startAt = Math.max(0, Number(options.startAt || 0));
-    const availableDuration = Math.max(1, Number(video.duration || 0) - startAt);
-    const clipDuration = Math.min(Math.max(3, Number(options.duration || 8)), availableDuration, 25);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = 720;
-    canvas.height = 1280;
-    const context = canvas.getContext("2d");
-    if (!context || typeof canvas.captureStream !== "function") {
-        throw new Error("Your browser does not support in-browser video editing.");
-    }
-
-    const recording = await prepareCanvasRecording(canvas, options.audioUrl || reel.reel_audio_url || "");
-    const recorder = new window.MediaRecorder(recording.stream, mediaRecorderOptions());
-    const chunks = [];
-    recorder.ondataavailable = (event) => {
-        if (event.data?.size) chunks.push(event.data);
-    };
-    const done = new Promise((resolve) => {
-        recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
-    });
-
-    await seekVideo(video, startAt);
-    recorder.start();
-    await recording.start();
-    await video.play();
-
-    await new Promise((resolve) => {
-        const draw = () => {
-            const elapsed = Math.max(0, video.currentTime - startAt);
-            context.fillStyle = "#071827";
-            context.fillRect(0, 0, canvas.width, canvas.height);
-            context.filter = videoFilterOptions[options.filter]?.filter || "none";
-
-            const scale = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
-            const width = video.videoWidth * scale;
-            const height = video.videoHeight * scale;
-            context.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
-            context.filter = "none";
-
-            if (options.overlay !== false) {
-                const gradient = context.createLinearGradient(0, canvas.height * 0.56, 0, canvas.height);
-                gradient.addColorStop(0, "rgba(0,0,0,0)");
-                gradient.addColorStop(1, "rgba(0,0,0,0.78)");
-                context.fillStyle = gradient;
-                context.fillRect(0, 0, canvas.width, canvas.height);
-                context.fillStyle = "white";
-                context.font = "bold 50px Inter, system-ui, sans-serif";
-                context.fillText(productName(reel).slice(0, 24), 52, 1050);
-                context.font = "bold 38px Inter, system-ui, sans-serif";
-                context.fillStyle = "#7CE7F2";
-                context.fillText(reel.price ? formatINR(reel.price) : "New arrival", 52, 1110);
-                context.font = "bold 30px Inter, system-ui, sans-serif";
-                context.fillStyle = "white";
-                context.fillText(reel.reel_cta || "DM to order", 52, 1170);
+            // Top offer badge
+            if (offerBadge) {
+                ctx.fillStyle = palette.badgeBg;
+                const badgeW = Math.min(460, offerBadge.length * 16 + 64);
+                ctx.beginPath();
+                ctx.roundRect(42, 74, badgeW, 56, 28);
+                ctx.fill();
+                ctx.fillStyle = palette.badgeText;
+                ctx.font = "800 24px Inter, system-ui, sans-serif";
+                ctx.fillText(offerBadge.slice(0, 24), 72, 110);
             }
 
-            onProgress(Math.min(96, Math.round((elapsed / clipDuration) * 94)));
-            if (elapsed >= clipDuration || video.ended) {
-                video.pause();
-                resolve();
-                return;
+            // Hook pill on slide 1
+            if (slideIdx === 0 && hookText) {
+                ctx.fillStyle = "rgba(15, 25, 35, 0.72)";
+                ctx.beginPath();
+                ctx.roundRect(42, 150, 636, 70, 20);
+                ctx.fill();
+                ctx.fillStyle = "#ffffff";
+                ctx.font = "800 30px Inter, system-ui, sans-serif";
+                ctx.fillText(hookText.slice(0, 32), 66, 195);
             }
-            window.requestAnimationFrame(draw);
-        };
-        draw();
-    });
+
+            // Product info at bottom
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "800 46px Inter, system-ui, sans-serif";
+            ctx.fillText(title.slice(0, 24), 44, 1060);
+
+            if (priceLabel) {
+                ctx.fillStyle = palette.accent;
+                ctx.font = "900 42px Inter, system-ui, sans-serif";
+                ctx.fillText(priceLabel, 44, 1122);
+            }
+
+            ctx.fillStyle = "rgba(255,255,255,0.92)";
+            ctx.font = "700 26px Inter, system-ui, sans-serif";
+            ctx.fillText((ctaText || "DM to order").slice(0, 34), 44, 1185);
+
+            renderedFrames += 1;
+            onProgress(Math.min(92, Math.round((renderedFrames / totalFrames) * 92)));
+            await new Promise((resolve) => setTimeout(resolve, 42));
+        }
+    }
+
+    // End CTA card
+    for (let frame = 0; frame < 24; frame += 1) {
+        ctx.fillStyle = palette.bg;
+        ctx.fillRect(0, 0, 720, 1280);
+        ctx.textAlign = "center";
+        ctx.fillStyle = palette.accent;
+        ctx.font = "800 30px Inter, system-ui, sans-serif";
+        ctx.fillText((offerBadge || "SHOP NOW").toUpperCase().slice(0, 26), 360, 520);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 54px Inter, system-ui, sans-serif";
+        ctx.fillText((ctaText || "DM to order today").slice(0, 22), 360, 620);
+        ctx.font = "600 26px Inter, system-ui, sans-serif";
+        ctx.fillStyle = "rgba(255,255,255,0.75)";
+        ctx.fillText("Created with ORVA", 360, 700);
+        ctx.textAlign = "left";
+        renderedFrames += 1;
+        onProgress(Math.min(96, Math.round((renderedFrames / totalFrames) * 96)));
+        await new Promise((resolve) => setTimeout(resolve, 42));
+    }
 
     recorder.stop();
     const blob = await done;
     recording.stop();
     return blob;
+}
+
+function defaultCaption(products = [], hook = "", cta = "") {
+    const names = products.slice(0, 3).map((p) => `${productName(p)}${Number(p.price || 0) > 0 ? ` (${formatINR(p.price)})` : ""}`);
+    return [
+        hook || "New arrival for you ✨",
+        names.length ? `Featured in this reel: ${names.join(", ")}.` : "Fresh picks ready for orders today.",
+        cta || "DM to order",
+        "#ShopLocal #SmallBusiness #NewArrival #Reels #ORVA",
+    ].filter(Boolean).join("\n\n");
 }
 
 export function ReelStudioPage() {
-    const getToken = useToken();
+    const [step, setStep] = useState(1);
+    const [sourceMode, setSourceMode] = useState("products"); // "products" | "video"
     const [products, setProducts] = useState([]);
-    const [selectedImageIds, setSelectedImageIds] = useState([]);
-    const [reelDraft, setReelDraft] = useState(emptyReelDraft);
+    const [connections, setConnections] = useState([]);
     const [loading, setLoading] = useState(true);
+
+    // Step 1 selections
+    const [selectedProductIds, setSelectedProductIds] = useState([]);
+    const [uploadedVideoUrl, setUploadedVideoUrl] = useState("");
+    const [uploadingVideo, setUploadingVideo] = useState(false);
+
+    // Step 2 style & music
+    const [templateId, setTemplateId] = useState(reelTemplates[0].id);
+    const [musicUrl, setMusicUrl] = useState(reelMusicLibrary[0].url);
+    const [musicName, setMusicName] = useState(reelMusicLibrary[0].name);
+    const [hookText, setHookText] = useState(reelTemplates[0].hookText);
+    const [offerBadge, setOfferBadge] = useState("New Arrival");
+    const [ctaText, setCtaText] = useState(reelTemplates[0].ctaText);
+    const [caption, setCaption] = useState("");
+    const [writingAi, setWritingAi] = useState(false);
+
+    // Generation & Step 3 publish
+    const [generating, setGenerating] = useState(false);
+    const [renderProgress, setRenderProgress] = useState(0);
+    const [finalVideoUrl, setFinalVideoUrl] = useState("");
+    const [publishing, setPublishing] = useState("");
+    const [publishResults, setPublishResults] = useState({});
     const [message, setMessage] = useState({ type: "", text: "" });
-    const [progress, setProgress] = useState(0);
-    const [working, setWorking] = useState("");
-    const [showEditor, setShowEditor] = useState(false);
-    const [videoEdit, setVideoEdit] = useState({ filter: "natural", startAt: 0, duration: 8, overlay: true });
-    const [currentReel, setCurrentReel] = useState(null);
-    const [usage, setUsage] = useState(null);
-    const [enhancerOpen, setEnhancerOpen] = useState(false);
-    const [musicModalOpen, setMusicModalOpen] = useState(false);
-    const [mobileStep, setMobileStep] = useState("create");
-    const [mediaSource, setMediaSource] = useState("video");
-    const [sourceVideo, setSourceVideo] = useState("");
-    const [published, setPublished] = useState({});
-    const stepHeading = useRef(null);
-    useEffect(() => { stepHeading.current?.focus(); }, [mobileStep]);
-    const [enhanceOptions, setEnhanceOptions] = useState({
-        templateId: "premium-sale",
-        hookText: reelTemplates[0].hookText,
-        ctaText: reelTemplates[0].ctaText,
-        musicStyle: reelTemplates[0].musicStyle,
-        showPriceOverlay: true,
-        showOfferBadge: true,
-        showWatermark: true,
-    });
-    const searchParamsRead = useRef(false);
 
-    const caption = useMemo(() => reelCaptionText(reelDraft), [reelDraft]);
-    const productsWithImages = useMemo(() => products.filter((product) => product.cleaned_image_url || product.image_url), [products]);
-    const selectedImageProducts = useMemo(
-        () => selectedImageIds.map((id) => productsWithImages.find((product) => product.id === id)).filter(Boolean),
-        [productsWithImages, selectedImageIds],
-    );
-    const hasInventoryImages = productsWithImages.length > 0;
-    const selectedTemplate = useMemo(
-        () => reelTemplates.find((template) => template.id === enhanceOptions.templateId) || reelTemplates[0],
-        [enhanceOptions.templateId],
-    );
-    const selectedLibraryTrack = useMemo(
-        () => reelMusicLibrary.find((track) => track.url === reelDraft.reel_audio_url) || null,
-        [reelDraft.reel_audio_url],
-    );
-
-    const uploadReelVideoFile = useCallback(async (file, label = "orva-reel") => {
-        const token = await getToken();
-        const body = new FormData();
-        body.append("file", file);
-        body.append("label", label);
-
-        const response = await fetch("/api/reels/upload-video", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
-            body,
-        });
-        const result = await readJson(response);
-        if (!response.ok) throw new Error(result.error || "Could not upload reel video.");
-        return result.url;
-    }, [getToken]);
-
-    const uploadReelAudioFile = useCallback(async (file, label = "orva-reel-music") => {
-        const token = await getToken();
-        const body = new FormData();
-        body.append("file", file);
-        body.append("label", label);
-
-        const response = await fetch("/api/reels/upload-audio", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
-            body,
-        });
-        const result = await readJson(response);
-        if (!response.ok) throw new Error(result.error || "Could not upload reel music.");
-        return result;
-    }, [getToken]);
-
-    const saveBasicReelRecord = useCallback(async (videoUrl, overrides = {}) => {
-        const token = await getToken();
-        const response = await fetch("/api/reels", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-            body: JSON.stringify({
-                id: currentReel?.id,
-                basic_video_url: videoUrl,
-                product_ids: selectedImageProducts.map((product) => product.id),
-                selected_image_urls: selectedImageProducts.map((product) => product.cleaned_image_url || product.image_url),
-                audio_url: reelDraft.reel_audio_url,
-                audio_track_name: reelDraft.reel_audio_track_name,
-                hook_text: reelDraft.reel_hook,
-                cta_text: reelDraft.reel_cta,
-                music_style: enhanceOptions.musicStyle,
-                ...overrides,
-            }),
-        });
-        const result = await readJson(response);
-        if (!response.ok) throw new Error(result.error || "Could not save reel.");
-        setCurrentReel(result.reel);
-        return result.reel;
-    }, [currentReel?.id, enhanceOptions.musicStyle, getToken, reelDraft.reel_audio_track_name, reelDraft.reel_audio_url, reelDraft.reel_cta, reelDraft.reel_hook, selectedImageProducts]);
-
-    const loadUsage = useCallback(async () => {
-        const token = await getToken();
-        const response = await fetch("/api/reels/usage", { headers: { Authorization: `Bearer ${token}` } });
-        const result = await readJson(response);
-        if (response.ok) setUsage(result);
-    }, [getToken]);
-
-    const updateDraft = (field, value) => {
-        setReelDraft((current) => ({ ...current, [field]: value }));
-    };
-
-    const loadProducts = useCallback(async () => {
+    const loadData = useCallback(async () => {
         setLoading(true);
-        const token = await getToken();
-        const response = await fetch("/api/inventory", { headers: { Authorization: `Bearer ${token}` } });
-        const result = await readJson(response);
-        if (!response.ok) {
-            setProducts([]);
-            setMessage({ type: "error", text: result.error || "Could not load inventory images, but you can still upload a reel video." });
+        try {
+            const token = await getAuthToken();
+            const [invRes, connRes] = await Promise.all([
+                fetch("/api/inventory", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
+                fetch("/api/connections", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
+            ]);
+            const invData = await invRes.json().catch(() => ({}));
+            const connData = await connRes.json().catch(() => ({}));
+            setProducts((invData.products || []).filter((p) => p.cleaned_image_url || p.image_url));
+            setConnections(connData.connections || []);
+        } finally {
             setLoading(false);
-            return;
         }
-
-        const nextProducts = result.products || [];
-        setProducts(nextProducts);
-        if (!searchParamsRead.current) {
-            searchParamsRead.current = true;
-            const params = new URLSearchParams(window.location.search);
-            const productId = params.get("productId");
-            const sourceProduct = nextProducts.find((item) => item.id === productId);
-            if (sourceProduct) {
-                setReelDraft((current) => ({
-                    ...current,
-                    name: productName(sourceProduct),
-                    price: sourceProduct.price || "",
-                    reel_cta: sourceProduct.reel_cta || current.reel_cta,
-                    reel_hashtags: sourceProduct.reel_hashtags || current.reel_hashtags,
-                }));
-            }
-        }
-        setLoading(false);
-    }, [getToken]);
+    }, []);
 
     useEffect(() => {
-        queueMicrotask(loadProducts);
-        queueMicrotask(loadUsage);
-    }, [loadProducts, loadUsage]);
+        queueMicrotask(loadData);
+    }, [loadData]);
 
-    const toggleProductImage = (productId) => {
-        setSelectedImageIds((current) => (
-            current.includes(productId)
-                ? current.filter((id) => id !== productId)
-                : current.length < 8 ? [...current, productId] : current
-        ));
-    };
+    const selectedProducts = useMemo(
+        () => selectedProductIds.map((id) => products.find((p) => p.id === id)).filter(Boolean),
+        [products, selectedProductIds]
+    );
 
-    const uploadVideo = async (event) => {
-        const file = event.target.files?.[0];
-        event.target.value = "";
-        if (!file) return;
-        if (!["video/mp4", "video/quicktime", "video/webm"].includes(file.type)) return setMessage({ type: "error", text: "Upload an MP4, MOV, or WebM video." });
-        if (file.size > 200 * 1024 * 1024) return setMessage({ type: "error", text: "Video must be under 200MB." });
+    const activeTemplate = useMemo(
+        () => reelTemplates.find((t) => t.id === templateId) || reelTemplates[0],
+        [templateId]
+    );
+    const activePalette = useMemo(() => paletteForTemplate(templateId), [templateId]);
 
-        setWorking("upload");
-        setProgress(20);
-        try {
-            const url = await uploadReelVideoFile(file, file.name || "uploaded-reel");
-            setSourceVideo(url);
-            setProgress(92);
-            setReelDraft((current) => ({ ...current, reel_video_url: url, reel_status: "draft" }));
-            await saveBasicReelRecord(url);
-            setProgress(100);
-            setMessage({ type: "success", text: "Reel video uploaded." });
-            setMobileStep("music");
-        } catch (error) {
-            setMessage({ type: "error", text: error.message || "Could not upload reel video." });
-        } finally {
-            setWorking("");
-            setTimeout(() => setProgress(0), 800);
-        }
-    };
+    const igConnected = connections.some((c) => c.channel === "instagram" && c.status === "connected");
+    const fbConnected = connections.some((c) => c.channel === "facebook" && c.status === "connected");
 
-    const uploadMusic = async (event) => {
-        const file = event.target.files?.[0];
-        event.target.value = "";
-        if (!file) return;
-        const allowed = ["audio/mpeg", "audio/mp3", "audio/mp4", "audio/aac", "audio/wav", "audio/x-wav", "audio/ogg"];
-        if (!allowed.includes(file.type)) return setMessage({ type: "error", text: "Upload MP3, M4A, AAC, WAV, or OGG music." });
-        if (file.size > 25 * 1024 * 1024) return setMessage({ type: "error", text: "Music file must be under 25MB." });
-
-        setWorking("upload-audio");
-        setProgress(20);
-        try {
-            const result = await uploadReelAudioFile(file, file.name || "reel-music");
-            setProgress(92);
-            setReelDraft((current) => ({
-                ...current,
-                reel_audio_url: result.url,
-                reel_audio_track_name: result.name || file.name || "Uploaded music",
-            }));
-            if (reelDraft.reel_video_url) {
-                await saveBasicReelRecord(reelDraft.reel_video_url, {
-                    audio_url: result.url,
-                    audio_track_name: result.name || file.name || "Uploaded music",
-                });
+    const toggleProduct = (productId) => {
+        setMessage({ type: "", text: "" });
+        setSelectedProductIds((current) => {
+            if (current.includes(productId)) return current.filter((id) => id !== productId);
+            if (current.length >= 8) {
+                setMessage({ type: "warning", text: "You can select up to 8 product photos per reel." });
+                return current;
             }
-            setProgress(100);
-            setMessage({ type: "success", text: "Music uploaded." });
-        } catch (error) {
-            setMessage({ type: "error", text: error.message || "Could not upload reel music." });
-        } finally {
-            setWorking("");
-            setTimeout(() => setProgress(0), 800);
-        }
+            return [...current, productId];
+        });
     };
 
-    const selectLibraryMusic = async (track) => {
-        setReelDraft((current) => ({
-            ...current,
-            reel_audio_url: track.url,
-            reel_audio_track_name: track.name,
-        }));
-        setEnhanceOptions((current) => ({ ...current, musicStyle: track.style || current.musicStyle }));
-
-        if (reelDraft.reel_video_url) {
-            await saveBasicReelRecord(reelDraft.reel_video_url, {
-                audio_url: track.url,
-                audio_track_name: track.name,
-                music_style: track.style || enhanceOptions.musicStyle,
-            }).catch(() => {});
-        }
-
-        setMessage({ type: "success", text: `${track.name} selected. Generate or save the reel to bake this music into the final video.` });
-        setMusicModalOpen(false);
-    };
-
-    const clearMusic = async () => {
-        setReelDraft((current) => ({ ...current, reel_audio_url: "", reel_audio_track_name: "" }));
-        if (reelDraft.reel_video_url) {
-            await saveBasicReelRecord(reelDraft.reel_video_url, {
-                audio_url: "",
-                audio_track_name: "",
-            }).catch(() => {});
-        }
-        setMessage({ type: "success", text: "Music removed from this reel." });
-    };
-
-    const generateContent = async () => {
-        setWorking("generate");
+    const handleUploadVideo = async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        setUploadingVideo(true);
+        setMessage({ type: "", text: "" });
         try {
-            if (!reelDraft.reel_video_url) throw new Error("Upload or create a reel video first so AI can read it.");
-            const frame = await captureVideoFrame(reelDraft.reel_video_url);
-            const token = await getToken();
+            const token = await getAuthToken();
+            const formData = new FormData();
+            formData.append("file", file);
+            formData.append("label", file.name);
+            const response = await fetch("/api/reels/upload-video", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body: formData,
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.url) {
+                setMessage({ type: "error", text: result.error || "Could not upload video." });
+                return;
+            }
+            setUploadedVideoUrl(result.url);
+            setFinalVideoUrl(result.url);
+            setSourceMode("video");
+            setMessage({ type: "success", text: "Video uploaded! Ready for Step 2." });
+        } finally {
+            setUploadingVideo(false);
+        }
+    };
+
+    const goToStep2 = () => {
+        if (sourceMode === "products" && selectedProducts.length === 0) {
+            setMessage({ type: "error", text: "Select at least 1 product photo, or upload a video." });
+            return;
+        }
+        if (sourceMode === "video" && !uploadedVideoUrl) {
+            setMessage({ type: "error", text: "Upload a video file first, or switch to My Products." });
+            return;
+        }
+        if (!caption.trim()) {
+            setCaption(defaultCaption(selectedProducts, hookText, ctaText));
+        }
+        setMessage({ type: "", text: "" });
+        setStep(2);
+    };
+
+    const writeCaptionWithAi = async () => {
+        setWritingAi(true);
+        setMessage({ type: "", text: "" });
+        try {
+            const token = await getAuthToken();
+            const primaryProduct = selectedProducts[0];
             const response = await fetch("/api/reels/write-ai", {
                 method: "POST",
                 headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
                 body: JSON.stringify({
-                    image_url: frame,
-                    name: reelDraft.name,
-                    price: reelDraft.price,
-                    current_caption: reelDraft.reel_caption,
+                    productName: primaryProduct ? productName(primaryProduct) : "Featured Product",
+                    price: primaryProduct?.price || "",
+                    templateName: activeTemplate.name,
+                    hook: hookText,
+                    cta: ctaText,
                 }),
             });
-            const result = await readJson(response);
-            if (!response.ok) throw new Error(result.error || "Could not generate reel content.");
-            setReelDraft((current) => ({
-                ...current,
-                name: result.title || current.name || "ORVA Reel",
-                reel_hook: result.hook || current.reel_hook || "New arrival for you",
-                reel_caption: result.caption || current.reel_caption,
-                reel_hashtags: result.hashtags || current.reel_hashtags || "#ShopLocal #SmallBusiness #NewArrival #ORVA",
-                reel_cta: result.cta || current.reel_cta || "DM to order",
-                reel_status: current.reel_video_url ? "ready" : "draft",
-            }));
-            setMessage({ type: result.configured === false ? "info" : "success", text: result.warning || "AI read the reel preview and generated content." });
-        } catch (error) {
-            const name = reelDraft.name || "ORVA Reel";
-            const priceText = reelDraft.price ? ` at ${formatINR(reelDraft.price)}` : "";
-            setReelDraft((current) => ({
-                ...current,
-                reel_hook: current.reel_hook || "New arrival for you",
-                reel_caption: current.reel_caption || `${name} is now available${priceText}.\nMessage us to order today.`,
-                reel_hashtags: current.reel_hashtags || "#ShopLocal #SmallBusiness #NewArrival #ORVA",
-                reel_cta: current.reel_cta || "DM to order",
-                reel_status: current.reel_video_url ? "ready" : "draft",
-            }));
-            setMessage({ type: "error", text: error.message || "Could not generate reel content from the video." });
+            const result = await response.json().catch(() => ({}));
+            if (response.ok && (result.caption || result.reel_caption)) {
+                if (result.hook || result.reel_hook) setHookText(result.hook || result.reel_hook);
+                if (result.cta || result.reel_cta) setCtaText(result.cta || result.reel_cta);
+                setCaption([
+                    result.hook || result.reel_hook || hookText,
+                    result.caption || result.reel_caption,
+                    result.cta || result.reel_cta || ctaText,
+                    result.hashtags || result.reel_hashtags,
+                ].filter(Boolean).join("\n\n"));
+                setMessage({ type: "success", text: "AI reel caption generated!" });
+            } else {
+                setCaption(defaultCaption(selectedProducts, hookText, ctaText));
+            }
+        } catch {
+            setCaption(defaultCaption(selectedProducts, hookText, ctaText));
         } finally {
-            setWorking("");
+            setWritingAi(false);
         }
     };
 
-    const createAiReelFromImages = async () => {
-        setWorking("ai-video");
-        setProgress(8);
-        try {
-            const blob = await createSlideshowVideo(selectedImageProducts, setProgress, reelDraft.reel_audio_url);
-            setProgress(94);
-            const generatedFile = new File([blob], "orva-generated-reel.webm", { type: blob.type || "video/webm" });
-            const url = await uploadReelVideoFile(generatedFile, "generated-reel");
-            setProgress(98);
-            setReelDraft((current) => ({ ...current, reel_video_url: url, reel_status: "draft" }));
-            await saveBasicReelRecord(url);
-            setProgress(100);
-            setMessage({ type: "success", text: "Reel created from inventory images. Review it before publishing." });
-            setMobileStep("finish");
-        } catch (error) {
-            setMessage({ type: "error", text: error.message || "Could not create reel from images." });
-        } finally {
-            setWorking("");
-            setTimeout(() => setProgress(0), 800);
-        }
-    };
+    const handleGenerateAndContinue = async () => {
+        setMessage({ type: "", text: "" });
 
-    const clearVideo = () => {
-        setWorking("clear-video");
-        setReelDraft((current) => ({ ...current, reel_video_url: "", reel_thumbnail_url: "", reel_status: "not_created" }));
-        setShowEditor(false);
-        setMessage({ type: "success", text: "Reel video cleared. Upload or create another video." });
-        setWorking("");
-    };
-
-    const openEnhancer = async () => {
-        if (!reelDraft.reel_video_url) {
-            setMessage({ type: "error", text: "Generate a basic reel before enhancing it." });
+        if (sourceMode === "video" && uploadedVideoUrl) {
+            setFinalVideoUrl(uploadedVideoUrl);
+            setPublishResults({});
+            setStep(3);
             return;
         }
+
+        if (!selectedProducts.length) {
+            setMessage({ type: "error", text: "Select at least 1 product photo in Step 1." });
+            return;
+        }
+
+        setGenerating(true);
+        setRenderProgress(5);
         try {
-            if (!currentReel?.id) await saveBasicReelRecord(reelDraft.reel_video_url);
-            await loadUsage();
-            setEnhancerOpen(true);
-        } catch (error) {
-            setMessage({ type: "error", text: error.message || "Could not prepare the reel enhancer." });
+            const blob = await renderTemplateReelVideo({
+                products: selectedProducts,
+                templateId,
+                hookText: hookText.trim(),
+                ctaText: ctaText.trim(),
+                offerBadge: offerBadge.trim(),
+                audioUrl: musicUrl,
+                onProgress: setRenderProgress,
+            });
+
+            setRenderProgress(97);
+            const token = await getAuthToken();
+            const formData = new FormData();
+            formData.append("file", new File([blob], `orva-reel-${Date.now()}.webm`, { type: "video/webm" }));
+            formData.append("label", activeTemplate.id);
+
+            const uploadRes = await fetch("/api/reels/upload-video", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body: formData,
+            });
+            const uploadData = await uploadRes.json().catch(() => ({}));
+
+            if (!uploadRes.ok || !uploadData.url) {
+                // Still allow local preview & download if upload fails
+                const localUrl = URL.createObjectURL(blob);
+                setFinalVideoUrl(localUrl);
+                setMessage({ type: "warning", text: uploadData.error || "Reel generated locally for download. Upload failed for direct publishing." });
+            } else {
+                setFinalVideoUrl(uploadData.url);
+                setMessage({ type: "success", text: "Your Reel is generated and ready to publish!" });
+            }
+
+            setRenderProgress(100);
+            setPublishResults({});
+            setStep(3);
+        } catch (err) {
+            setMessage({ type: "error", text: err?.message || "Could not generate reel." });
+        } finally {
+            setGenerating(false);
         }
     };
 
-    const selectEnhancerTemplate = (template) => {
-        setEnhanceOptions((current) => ({
-            ...current,
-            templateId: template.id,
-            hookText: current.hookText || template.hookText,
-            ctaText: current.ctaText || template.ctaText,
-            musicStyle: template.musicStyle,
-        }));
-    };
+    const publishReel = async (channels) => {
+        if (!finalVideoUrl) {
+            setMessage({ type: "error", text: "Generate or upload a reel video first." });
+            return;
+        }
+        setPublishing(channels.join(","));
+        setMessage({ type: "", text: "" });
+        const token = await getAuthToken();
+        const nextResults = { ...publishResults };
 
-    const generatePremiumReel = async () => {
-        if (!reelDraft.reel_video_url) return setMessage({ type: "error", text: "Generate a basic reel before enhancing it." });
-        if (!selectedImageProducts.length) return setMessage({ type: "error", text: "Select product images for the premium template." });
-
-        setWorking("premium-reel");
-        setProgress(8);
-        try {
-            const reel = currentReel?.id ? currentReel : await saveBasicReelRecord(reelDraft.reel_video_url);
-            const premiumBlob = await createPremiumTemplateVideo(selectedImageProducts, {
-                template: selectedTemplate,
-                audioUrl: reelDraft.reel_audio_url,
-                ...enhanceOptions,
-            }, setProgress);
-            setProgress(94);
-            const premiumFile = new File([premiumBlob], `orva-${selectedTemplate.id}-premium-reel.webm`, { type: premiumBlob.type || "video/webm" });
-            const enhancedVideoUrl = await uploadReelVideoFile(premiumFile, `${selectedTemplate.id}-premium-reel`);
-            setProgress(98);
-            const token = await getToken();
-            const response = await fetch("/api/reels/enhance", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                body: JSON.stringify({
-                    reelId: reel.id,
-                    templateName: selectedTemplate.id,
-                    hookText: enhanceOptions.hookText,
-                    ctaText: enhanceOptions.ctaText,
-                    musicStyle: enhanceOptions.musicStyle,
-                    showPriceOverlay: enhanceOptions.showPriceOverlay,
-                    showOfferBadge: enhanceOptions.showOfferBadge,
-                    showWatermark: enhanceOptions.showWatermark,
-                    audioUrl: reelDraft.reel_audio_url,
-                    audioTrackName: reelDraft.reel_audio_track_name,
-                    enhancedVideoUrl,
-                }),
-            });
-            const result = await readJson(response);
-            if (!response.ok) throw new Error(result.error || "Could not save premium reel.");
-            setCurrentReel(result.reel);
-            setUsage(result.usage || usage);
-            setReelDraft((current) => ({
-                ...current,
-                reel_video_url: enhancedVideoUrl,
-                reel_hook: enhanceOptions.hookText || current.reel_hook,
-                reel_cta: enhanceOptions.ctaText || current.reel_cta,
-                reel_status: "ready",
-            }));
-            setProgress(100);
-            setEnhancerOpen(false);
-            setMessage({ type: "success", text: "Premium reel generated. Preview, download, or test publish it." });
-        } catch (error) {
-            if (currentReel?.id) {
-                const token = await getToken();
-                await fetch(`/api/reels/${currentReel.id}/mark-failed`, {
+        for (const channel of channels) {
+            const endpoint = channel === "instagram"
+                ? "/api/instagram/reels/test-publish"
+                : "/api/facebook/reels/test-publish";
+            try {
+                const response = await fetch(endpoint, {
                     method: "POST",
                     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                    body: JSON.stringify({ error: error.message || "Premium reel generation failed." }),
-                }).catch(() => {});
+                    body: JSON.stringify({
+                        productId: selectedProducts[0]?.id || undefined,
+                        caption: caption.trim(),
+                        reel: {
+                            name: selectedProducts[0] ? productName(selectedProducts[0]) : "ORVA Reel",
+                            price: selectedProducts[0]?.price || 0,
+                            reel_video_url: finalVideoUrl,
+                            reel_hook: hookText,
+                            reel_caption: caption,
+                            reel_cta: ctaText,
+                        },
+                    }),
+                });
+                const data = await response.json().catch(() => ({}));
+                nextResults[channel] = {
+                    ok: response.ok,
+                    message: response.ok
+                        ? (data.message || `${channel === "instagram" ? "Instagram" : "Facebook"} Reel published!`)
+                        : (data.error || `Could not publish to ${channel}.`),
+                };
+            } catch {
+                nextResults[channel] = { ok: false, message: `Network error publishing to ${channel}.` };
             }
-            setMessage({ type: "error", text: error.message || "Could not generate premium reel. Your basic reel is still available." });
-        } finally {
-            setWorking("");
-            setTimeout(() => setProgress(0), 800);
         }
-    };
 
-    const applyVideoEdits = async (draft = reelDraft, options = videoEdit, advance = false) => {
-        setWorking("edit-video");
-        setProgress(8);
-        try {
-            const blob = await createEditedVideo(draft, options, setProgress);
-            setProgress(94);
-            const editedFile = new File([blob], "orva-edited-reel.webm", { type: blob.type || "video/webm" });
-            const url = await uploadReelVideoFile(editedFile, "edited-reel");
-            setProgress(98);
-            setReelDraft((current) => ({ ...current, reel_video_url: url, reel_status: "draft" }));
-            await saveBasicReelRecord(url, {
-                audio_url: reelDraft.reel_audio_url,
-                audio_track_name: reelDraft.reel_audio_track_name,
-            });
-            setProgress(100);
-            setMessage({ type: "success", text: reelDraft.reel_audio_url ? "Video edits saved with music. Review before publishing." : "Video edits saved. Review before publishing." });
-            if (advance) setMobileStep("finish");
-        } catch (error) {
-            setMessage({ type: "error", text: error.message || "Could not edit this video." });
-        } finally {
-            setWorking("");
-            setTimeout(() => setProgress(0), 800);
-        }
-    };
-
-    const saveCopy = () => {
-        setReelDraft((current) => ({ ...current, reel_status: current.reel_video_url ? "ready" : "draft" }));
-        setMessage({ type: "success", text: "Reel copy saved for this session." });
+        setPublishResults(nextResults);
+        setPublishing("");
+        const allOk = channels.every((ch) => nextResults[ch]?.ok);
+        setMessage({
+            type: allOk ? "success" : "warning",
+            text: allOk ? "Reel published successfully!" : "Check channel status details below.",
+        });
     };
 
     const copyCaption = async () => {
-        await navigator.clipboard?.writeText(caption);
+        await navigator.clipboard?.writeText(caption).catch(() => null);
         setMessage({ type: "success", text: "Reel caption copied." });
     };
 
-    const publish = async (channel) => {
-        if (!reelDraft.reel_video_url) return setMessage({ type: "error", text: "Upload or create a reel video before publishing." });
-        if (working || published[channel] === reelDraft.reel_video_url) return;
-        setWorking(channel);
-        try {
-            const token = await getToken();
-            const response = await fetch(channel === "facebook" ? "/api/facebook/reels/test-publish" : "/api/instagram/reels/test-publish", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-                body: JSON.stringify({ caption, reel: reelDraft }),
-            });
-            const result = await readJson(response);
-            if (!response.ok) return setMessage({ type: "error", text: result.error || `Could not publish to ${channel}.` });
-            setPublished((current) => ({ ...current, [channel]: reelDraft.reel_video_url }));
-            setReelDraft((current) => ({ ...current, reel_status: "published" }));
-            setMessage({ type: "success", text: result.warning || result.message || "Reel published." });
-        } catch {
-            setMessage({ type: "error", text: "Could not confirm publication. Check your social account before trying again." });
-        } finally {
-            setWorking("");
-        }
-    };
+    const previewProduct = selectedProducts[0] || products[0];
 
     return (
         <AuthGate allowedRoles="client">
-            <DashboardShell role="client" eyebrow="Content" title="Reel Studio" description="Create standalone reels from uploaded videos or inventory images, then publish after review.">
+            <DashboardShell
+                role="client"
+                eyebrow="Reel Studio"
+                title="Create & Publish Reels in 3 Steps"
+                description="Pick your product photos or upload a video, add a template & music, generate your reel, and publish to Instagram & Facebook."
+            >
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
-                {loading ? (
-                    <div className="dashboard-panel p-6"><Loader2 className="h-5 w-5 animate-spin" /></div>
-                ) : (
-                    <div className="grid gap-5">
-                        <ol className="grid grid-cols-3 gap-2 text-center text-sm font-bold">
-                            {[["create", "Media"], ["music", "Music"], ["finish", "Publish"]].map(([id, label], index) => (
-                                <li key={id} aria-current={mobileStep === id ? "step" : undefined} className={`rounded-lg border px-2 py-3 ${mobileStep === id ? "border-blue-800 bg-blue-800 text-white" : "border-slate-400 bg-white text-slate-900"}`}>{index + 1}. {label}</li>
-                            ))}
-                        </ol>
-                        <section key={mobileStep} className="dashboard-panel grid gap-4 p-4 motion-safe:animate-[orva-post-in_180ms_ease-out] sm:p-6">
-                            <h2 ref={stepHeading} tabIndex={-1} className="text-xl font-bold">{mobileStep === "create" ? "Choose your media" : mobileStep === "music" ? "Add music (optional)" : "Review and publish"}</h2>
-                            {working && <p role="status" className="font-semibold">{working === "upload" ? "Uploading video…" : working === "ai-video" || working === "edit-video" ? "Creating your reel…" : working === "instagram" || working === "facebook" ? "Publishing reel…" : "Working…"}</p>}
-                            {working && progress > 0 && <progress className="w-full accent-blue-800" aria-label="Reel progress" value={progress} max={100} />}
-                            {mobileStep === "create" && <>
-                                <div className="grid gap-2 sm:grid-cols-2">
-                                    {[["video", "Choose a video"], ["images", "Select product images"]].map(([id, label]) => (
-                                        <button key={id} type="button" disabled={Boolean(working)} aria-pressed={mediaSource === id} onClick={() => setMediaSource(id)} className={`min-h-12 rounded-lg border border-blue-800 px-3 font-bold transition-colors ${mediaSource === id ? "bg-blue-800 text-white" : "bg-white text-blue-900"}`}>{label}</button>
-                                    ))}
-                                </div>
-                                {mediaSource === "video" ? <>
-                                    <label className="btn-secondary min-h-12 cursor-pointer justify-center focus-within:outline-2 focus-within:outline-blue-800">
-                                        <Upload className="h-4 w-4" />Upload video
-                                        <input className="sr-only" type="file" accept="video/mp4,video/quicktime,video/webm" onChange={uploadVideo} disabled={Boolean(working)} />
-                                    </label>
-                                    {(sourceVideo || reelDraft.reel_video_url) && <button type="button" className="btn-primary min-h-12 justify-center" disabled={Boolean(working)} onClick={() => setMobileStep("music")}>Continue with current video</button>}
-                                </> : <>
-                            <div className="mt-5 flex items-center justify-between gap-3">
+
+                {/* 3-Step Visual Stepper */}
+                <div className="mb-6 grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-2 shadow-sm backdrop-blur-xl sm:gap-3">
+                    {[
+                        { num: 1, label: "1. Choose Media" },
+                        { num: 2, label: "2. Style & Generate" },
+                        { num: 3, label: "3. Publish IG & FB" },
+                    ].map((item) => {
+                        const active = step === item.num;
+                        const completed = step > item.num;
+                        return (
+                            <button
+                                key={item.num}
+                                type="button"
+                                onClick={() => {
+                                    if (item.num === 1) setStep(1);
+                                    if (item.num === 2 && (selectedProducts.length > 0 || uploadedVideoUrl)) goToStep2();
+                                    if (item.num === 3 && finalVideoUrl) setStep(3);
+                                }}
+                                className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:text-sm ${
+                                    active
+                                        ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25"
+                                        : completed
+                                            ? "bg-[var(--success-bg)] text-[var(--success)]"
+                                            : "text-[var(--mid)] hover:bg-[var(--surface)]"
+                                }`}
+                            >
+                                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-black ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
+                                    {completed ? <Check className="h-3.5 w-3.5" /> : item.num}
+                                </span>
+                                <span className="truncate">{item.label.replace(/^\d+\.\s*/, "")}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+
+                {/* STEP 1: Choose Video OR Product Photos */}
+                {step === 1 ? (
+                    <section className="dashboard-panel p-5 sm:p-6">
+                        <h2 className="text-xl font-bold text-[var(--ink)]">Step 1: Choose Product Photos or Upload a Video</h2>
+                        <p className="mt-1 text-sm text-[var(--mid)]">Pick what you already have — ORVA handles the rest automatically.</p>
+
+                        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                            <button
+                                type="button"
+                                onClick={() => setSourceMode("products")}
+                                className={`flex cursor-pointer items-center gap-4 rounded-2xl border-2 p-4 text-left transition ${
+                                    sourceMode === "products"
+                                        ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-md"
+                                        : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                }`}
+                            >
+                                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)] text-white">
+                                    <ImagePlus className="h-6 w-6" />
+                                </span>
                                 <div>
-                                    <p className="text-sm font-black text-[var(--ink)]">Images selected</p>
-                                    <p className="text-xs font-semibold text-[var(--muted)]">{selectedImageProducts.length} selected · Up to 8</p>
+                                    <p className="font-bold text-[var(--ink)]">Choose from My Products</p>
+                                    <p className="text-xs text-[var(--mid)]">Tap 1 to 8 uploaded product photos to build a reel</p>
                                 </div>
-                                {hasInventoryImages ? (
-                                    <button type="button" className="rounded-full border border-[var(--border)] bg-white px-3 py-2 text-xs font-black text-[var(--accent)] shadow-sm" onClick={() => setSelectedImageIds(productsWithImages.slice(0, 8).map((product) => product.id))}>Select first 8</button>
-                                ) : null}
-                            </div>
-                            {hasInventoryImages ? (
-                                <div className="mt-4 grid max-h-[560px] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3 xl:grid-cols-2">
-                                    {productsWithImages.map((product) => {
-                                        const imageUrl = product.cleaned_image_url || product.image_url;
-                                        const selected = selectedImageIds.includes(product.id);
-                                        return (
-                                            <button
-                                                key={product.id}
-                                                type="button"
-                                                onClick={() => toggleProductImage(product.id)}
-                                                className={`group overflow-hidden rounded-[22px] border bg-white text-left shadow-sm transition hover:-translate-y-0.5 ${selected ? "border-[var(--accent)] ring-4 ring-[var(--accent)]/15" : "border-[var(--border)] hover:border-[var(--accent)]/40"}`}
-                                                aria-pressed={selected}
-                                                disabled={!selected && selectedImageIds.length >= 8}
-                                                title={productName(product)}
-                                            >
-                                                <div className="relative aspect-square">
-                                                    <img src={imageUrl} alt={productName(product)} className="h-full w-full object-cover" />
-                                                    <span className={`absolute right-2 top-2 rounded-full px-2 py-1 text-[10px] font-black ${selected ? "bg-[var(--accent)] text-white" : "bg-white text-slate-900"}`}>{selected ? "Added" : "Pick"}</span>
-                                                </div>
-                                                <p className="truncate px-3 py-2 text-xs font-bold text-[var(--ink)]">{productName(product)}</p>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            ) : (
-                                <p className="mt-4 rounded-xl bg-[var(--surface)] px-3 py-3 text-xs font-semibold text-[var(--muted)]">No product images found. Upload a reel video instead, or add product images from Products.</p>
-                            )}
-                                    <button type="button" className="btn-primary min-h-12 justify-center" disabled={Boolean(working) || !selectedImageProducts.length} onClick={() => setMobileStep("music")}>Continue to music</button>
-                                </>}
-                            </>}
-                            {mobileStep === "music" && <>
-                            <div className="mt-4 rounded-2xl border border-[var(--border)] bg-white p-3">
-                                <div className="flex items-center justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-black uppercase tracking-[0.14em] text-[var(--muted)]">Music</p>
-                                        <p className="mt-1 truncate text-sm font-black text-[var(--ink)]">{reelDraft.reel_audio_track_name || "No music selected"}</p>
-                                        <p className="mt-1 text-xs font-semibold leading-5 text-[var(--muted)]">{selectedLibraryTrack?.bestFor || "Choose a licensed track or upload your own permitted audio."}</p>
-                                    </div>
-                                    <Volume2 className="h-5 w-5 shrink-0 text-[var(--accent)]" />
-                                </div>
-                                {reelDraft.reel_audio_url ? (
-                                    <audio className="mt-3 w-full" src={reelDraft.reel_audio_url} controls preload="metadata" />
-                                ) : null}
-                                <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-                                    <button type="button" className="btn-primary justify-center" onClick={() => setMusicModalOpen(true)} disabled={Boolean(working)}>
-                                        <Volume2 className="h-4 w-4" />
-                                        Choose music
-                                    </button>
-                                    <label className="btn-secondary cursor-pointer justify-center">
-                                        {working === "upload-audio" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Music className="h-4 w-4" />}
-                                        Upload own
-                                        <input className="sr-only" type="file" accept="audio/mpeg,audio/mp3,audio/mp4,audio/aac,audio/wav,audio/x-wav,audio/ogg" onChange={uploadMusic} disabled={working === "upload-audio"} />
-                                    </label>
-                                </div>
-                                {reelDraft.reel_audio_url ? (
-                                    <button type="button" className="mt-2 w-full rounded-xl border border-[var(--border)] bg-white px-3 py-2 text-xs font-black text-red-600 shadow-sm" onClick={clearMusic} disabled={Boolean(working)}>Remove music</button>
-                                ) : null}
-                                <p className="mt-2 text-xs font-semibold leading-5 text-[var(--muted)]">Use music only if the license allows social posts for your business.</p>
-                            </div>
+                            </button>
 
-                                {mediaSource === "video" && reelDraft.reel_audio_url && <p className="text-sm font-semibold">Adding music uses up to the first 25 seconds of your video.</p>}
-                                <div className="flex flex-wrap gap-2">
-                                    <button type="button" className="btn-secondary min-h-12" disabled={Boolean(working)} onClick={() => setMobileStep("create")}>Back</button>
-                                    <button type="button" className="btn-primary min-h-12" disabled={Boolean(working)} onClick={() => {
-                                        if (mediaSource === "images") return createAiReelFromImages();
-                                        const url = sourceVideo || reelDraft.reel_video_url;
-                                        if (reelDraft.reel_audio_url) return applyVideoEdits({ ...reelDraft, reel_video_url: url }, { filter: "natural", startAt: 0, duration: 25, overlay: false }, true);
-                                        setReelDraft((current) => ({ ...current, reel_video_url: url }));
-                                        setMobileStep("finish");
-                                    }}>{mediaSource === "video" && !reelDraft.reel_audio_url ? "Continue without music" : "Create reel"}</button>
+                            <button
+                                type="button"
+                                onClick={() => setSourceMode("video")}
+                                className={`flex cursor-pointer items-center gap-4 rounded-2xl border-2 p-4 text-left transition ${
+                                    sourceMode === "video"
+                                        ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-md"
+                                        : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                }`}
+                            >
+                                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-indigo-600 text-white">
+                                    <Film className="h-6 w-6" />
+                                </span>
+                                <div>
+                                    <p className="font-bold text-[var(--ink)]">Upload My Own Video</p>
+                                    <p className="text-xs text-[var(--mid)]">Pick an MP4 or MOV video from your phone or laptop</p>
                                 </div>
-                            </>}
-                            {mobileStep === "finish" && <>
-                                <div className="grid items-start gap-5 md:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
-                                    <video key={reelDraft.reel_video_url} src={reelDraft.reel_video_url} className="mx-auto aspect-[9/16] max-h-[62vh] w-full rounded-lg bg-slate-950 object-contain" controls playsInline />
-                                    <div className="grid gap-3">
-                                        <label className="grid gap-2 font-semibold">Caption (optional)<textarea className="form-field min-h-28" value={reelDraft.reel_caption || ""} onChange={(event) => updateDraft("reel_caption", event.target.value)} /></label>
-                                        <div className="grid gap-2 sm:grid-cols-2">
-                                            <button type="button" className="btn-primary min-h-12 justify-center" disabled={Boolean(working) || published.instagram === reelDraft.reel_video_url} onClick={() => publish("instagram")}><Camera className="h-4 w-4" />{published.instagram === reelDraft.reel_video_url ? "Published to Instagram" : "Publish to Instagram"}</button>
-                                            <button type="button" className="btn-secondary min-h-12 justify-center" disabled={Boolean(working) || published.facebook === reelDraft.reel_video_url} onClick={() => publish("facebook")}><Play className="h-4 w-4" />{published.facebook === reelDraft.reel_video_url ? "Published to Facebook" : "Publish to Facebook"}</button>
-                                        </div>
-                                        <button type="button" className="btn-secondary min-h-12 justify-center" disabled={Boolean(working)} onClick={() => setMobileStep("music")}>Back to music</button>
-                                    </div>
-                                </div>
-                                <details className="min-w-0 rounded-lg border border-slate-400 p-3">
-                                    <summary className="min-h-11 cursor-pointer py-2 font-bold">Advanced editing</summary>
-                                    <div className="grid gap-4">
-                                        <div className="flex flex-wrap gap-2">
-                                            <button type="button" className="btn-secondary" disabled={Boolean(working)} onClick={generateContent}>Suggest a caption</button>
-                                            <button type="button" className="btn-secondary" onClick={copyCaption}>Copy caption</button>
-                                            <button type="button" className="btn-secondary" onClick={saveCopy}>Save caption</button>
-                                            <button type="button" className="btn-secondary" disabled={Boolean(working)} onClick={() => { clearVideo(); setSourceVideo(""); setMobileStep("create"); }}>Clear video</button>
-                                            <a href={reelDraft.reel_video_url} download target="_blank" rel="noreferrer" className="btn-secondary"><Download className="h-4 w-4" />Download reel</a>
-                                        </div>
-                            <div className="dashboard-panel p-5">
-                                <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <SectionHeading title="AI Reel Enhancer" description="Choose a premium template, add overlays, and generate a polished reel." />
-                                    <span className="dashboard-badge badge-blue">
-                                        {usage?.active ? `${usage.enhancedReelsRemaining}/${usage.enhancedReelsLimit} left` : "Premium"}
-                                    </span>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="btn-primary mt-4 w-full justify-center"
-                                    disabled={Boolean(working) || !reelDraft.reel_video_url}
-                                    onClick={openEnhancer}
-                                >
-                                    <Sparkles className="h-4 w-4" />
-                                    Choose Reel Style
-                                </button>
-                                {usage && !usage.active ? (
-                                    <p className="mt-3 rounded-xl bg-amber-50 px-3 py-3 text-xs font-semibold text-amber-800">Enhanced reels unlock after your ORVA account is active. Basic reels remain available.</p>
-                                ) : null}
-                                {!reelDraft.reel_video_url ? (
-                                    <p className="mt-3 rounded-xl bg-[var(--surface)] px-3 py-3 text-xs font-semibold text-[var(--muted)]">Upload a reel video or create one from selected product images to use the enhancer.</p>
-                                ) : null}
-                            </div>
+                            </button>
+                        </div>
 
-                            {enhancerOpen ? (
-                                <div className="dashboard-panel p-5">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <SectionHeading title="Choose Reel Style" description="Template-based enhancement for premium local business reels." />
-                                        <button type="button" className="btn-secondary" disabled={Boolean(working)} onClick={() => setEnhancerOpen(false)}>Cancel</button>
+                        {sourceMode === "products" ? (
+                            <div className="mt-6">
+                                {loading ? (
+                                    <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
+                                        <Loader2 className="h-4 w-4 animate-spin" />
+                                        Loading your uploaded products...
                                     </div>
-                                    <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                                        {reelTemplates.map((template) => {
-                                            const selected = selectedTemplate.id === template.id;
+                                ) : !products.length ? (
+                                    <EmptyState
+                                        icon={ImagePlus}
+                                        title="No product photos uploaded yet"
+                                        description="Upload product photos first so ORVA can turn them into reels in one tap."
+                                        action={
+                                            <div className="mt-5 flex justify-center">
+                                                <Link href="/dashboard/upload-inventory/photos" className="btn-liquid">
+                                                    Upload Product Photos
+                                                </Link>
+                                            </div>
+                                        }
+                                    />
+                                ) : (
+                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                                        {products.map((product) => {
+                                            const idx = selectedProductIds.indexOf(product.id);
+                                            const selected = idx >= 0;
+                                            const img = product.cleaned_image_url || product.image_url;
                                             return (
                                                 <button
-                                                    key={template.id}
+                                                    key={product.id}
                                                     type="button"
-                                                    className={`rounded-2xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 ${selected ? "border-[var(--accent)] bg-[var(--accent-light)] ring-4 ring-[var(--accent)]/15" : "border-[var(--border)] bg-white hover:border-[var(--accent)]/50"}`}
-                                                    onClick={() => selectEnhancerTemplate(template)}
+                                                    onClick={() => toggleProduct(product.id)}
+                                                    className={`group relative cursor-pointer overflow-hidden rounded-2xl border-2 p-2 text-left transition ${
+                                                        selected
+                                                            ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-md"
+                                                            : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                                    }`}
                                                 >
-                                                    <p className="text-sm font-black text-[var(--ink)]">{template.name}</p>
-                                                    <p className="mt-2 text-xs font-semibold leading-5 text-[var(--muted)]">{template.description}</p>
-                                                    <p className="mt-3 rounded-full bg-white/75 px-3 py-1 text-[11px] font-black text-[var(--accent)]">{template.bestFor}</p>
+                                                    <div className="relative aspect-square overflow-hidden rounded-xl bg-[var(--surface)]">
+                                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                        <img src={img} alt={productName(product)} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                                                        <span className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-xs font-black shadow ${selected ? "bg-[var(--accent)] text-white" : "bg-white/90 text-slate-700"}`}>
+                                                            {selected ? idx + 1 : "+"}
+                                                        </span>
+                                                    </div>
+                                                    <p className="mt-2 truncate text-xs font-bold text-[var(--ink)]">{productName(product)}</p>
+                                                    <p className="text-xs font-semibold text-[var(--accent)]">{formatINR(product.price || 0)}</p>
                                                 </button>
                                             );
                                         })}
                                     </div>
-                                    <div className="mt-5 grid gap-3 md:grid-cols-2">
-                                        <label className="grid gap-2 text-sm font-semibold">Hook text<input className="form-field" value={enhanceOptions.hookText} onChange={(event) => setEnhanceOptions((current) => ({ ...current, hookText: event.target.value }))} /></label>
-                                        <label className="grid gap-2 text-sm font-semibold">CTA text<input className="form-field" value={enhanceOptions.ctaText} onChange={(event) => setEnhanceOptions((current) => ({ ...current, ctaText: event.target.value }))} /></label>
-                                        <label className="grid gap-2 text-sm font-semibold">Music style
-                                            <select className="form-field" value={enhanceOptions.musicStyle} onChange={(event) => setEnhanceOptions((current) => ({ ...current, musicStyle: event.target.value }))}>
-                                                {reelMusicStyles.map((style) => <option key={style} value={style}>{style === "no_music" ? "No music" : style.charAt(0).toUpperCase() + style.slice(1)}</option>)}
-                                            </select>
-                                        </label>
-                                        <div className="grid gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm font-semibold">
-                                            <label className="flex items-center gap-3"><input type="checkbox" checked={enhanceOptions.showPriceOverlay} onChange={(event) => setEnhanceOptions((current) => ({ ...current, showPriceOverlay: event.target.checked }))} />Show price overlay</label>
-                                            <label className="flex items-center gap-3"><input type="checkbox" checked={enhanceOptions.showOfferBadge} onChange={(event) => setEnhanceOptions((current) => ({ ...current, showOfferBadge: event.target.checked }))} />Show offer badge</label>
-                                            <label className="flex items-center gap-3"><input type="checkbox" checked={enhanceOptions.showWatermark} onChange={(event) => setEnhanceOptions((current) => ({ ...current, showWatermark: event.target.checked }))} />Add ORVA watermark</label>
+                                )}
+                            </div>
+                        ) : (
+                            <div className="mt-6">
+                                <label className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[var(--border)] bg-[var(--surface)] px-6 py-10 text-center transition hover:border-[var(--accent)] hover:bg-[var(--accent-light)]">
+                                    {uploadingVideo ? (
+                                        <Loader2 className="h-10 w-10 animate-spin text-[var(--accent)]" />
+                                    ) : (
+                                        <Upload className="h-10 w-10 text-[var(--accent)]" />
+                                    )}
+                                    <span className="mt-3 text-base font-bold text-[var(--ink)]">
+                                        {uploadingVideo ? "Uploading your video..." : uploadedVideoUrl ? "Video uploaded — tap to replace" : "Tap to choose video from phone or device"}
+                                    </span>
+                                    <span className="mt-1 text-xs text-[var(--mid)]">MP4, MOV, or WebM up to 200 MB</span>
+                                    <input type="file" accept="video/mp4,video/quicktime,video/webm,video/*" className="sr-only" disabled={uploadingVideo} onChange={handleUploadVideo} />
+                                </label>
+                                {uploadedVideoUrl ? (
+                                    <div className="mx-auto mt-5 max-w-[260px] overflow-hidden rounded-3xl border border-[var(--border)] bg-slate-950 shadow-xl">
+                                        <video src={uploadedVideoUrl} controls playsInline className="aspect-[9/16] w-full object-cover" />
+                                    </div>
+                                ) : null}
+                            </div>
+                        )}
+
+                        <div className="mt-6 flex flex-col items-center justify-between gap-3 border-t border-[var(--border)] pt-5 sm:flex-row">
+                            <p className="text-sm font-semibold text-[var(--mid)]">
+                                {sourceMode === "products"
+                                    ? `${selectedProducts.length} product photo${selectedProducts.length === 1 ? "" : "s"} selected`
+                                    : uploadedVideoUrl
+                                        ? "Video ready for Step 2"
+                                        : "Upload a video to continue"}
+                            </p>
+                            <button
+                                type="button"
+                                disabled={sourceMode === "products" ? selectedProducts.length === 0 : !uploadedVideoUrl || uploadingVideo}
+                                onClick={goToStep2}
+                                className="btn-liquid w-full sm:w-auto"
+                            >
+                                Next: Add Template &amp; Music
+                                <ArrowRight className="h-4 w-4" />
+                            </button>
+                        </div>
+                    </section>
+                ) : null}
+
+                {/* STEP 2: Add Template, Music & Generate Reel */}
+                {step === 2 ? (
+                    <div className="grid gap-6 lg:grid-cols-[1fr_330px]">
+                        <section className="dashboard-panel p-5 sm:p-6">
+                            <h2 className="text-xl font-bold text-[var(--ink)]">Step 2: Pick Template, Music &amp; Generate Reel</h2>
+                            <p className="mt-1 text-sm text-[var(--mid)]">Choose a style and soundtrack, then tap Generate Reel.</p>
+
+                            {sourceMode === "products" ? (
+                                <>
+                                    <div className="mt-5">
+                                        <label className="field-label">1. Choose Reel Template</label>
+                                        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                            {reelTemplates.map((tpl) => {
+                                                const active = tpl.id === templateId;
+                                                return (
+                                                    <button
+                                                        key={tpl.id}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setTemplateId(tpl.id);
+                                                            setHookText(tpl.hookText);
+                                                            setCtaText(tpl.ctaText);
+                                                        }}
+                                                        className={`cursor-pointer rounded-2xl border-2 p-3.5 text-left transition ${
+                                                            active
+                                                                ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-sm"
+                                                                : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                                        }`}
+                                                    >
+                                                        <span className="dashboard-badge badge-blue">{tpl.styleLabel}</span>
+                                                        <p className="mt-2 text-sm font-bold text-[var(--ink)]">{tpl.name}</p>
+                                                        <p className="mt-0.5 text-xs text-[var(--mid)]">{tpl.description}</p>
+                                                    </button>
+                                                );
+                                            })}
                                         </div>
                                     </div>
-                                    <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto]">
-                                        <p className="rounded-xl bg-[var(--surface)] px-3 py-3 text-xs font-semibold leading-5 text-[var(--muted)]">Premium rendering uses selected inventory images{reelDraft.reel_audio_url ? " and your selected music" : ""}. Basic reel stays safe if enhancement fails.</p>
-                                        <button type="button" className="btn-primary justify-center" disabled={Boolean(working) || !selectedImageProducts.length} onClick={generatePremiumReel}>
-                                            {working === "premium-reel" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                                            Generate Premium Reel
-                                        </button>
+
+                                    <div className="mt-6">
+                                        <MusicPicker
+                                            selectedUrl={musicUrl}
+                                            selectedName={musicName}
+                                            onChange={({ url, name }) => {
+                                                setMusicUrl(url);
+                                                setMusicName(name);
+                                            }}
+                                            onFeedback={setMessage}
+                                            label="2. Add Background Music (12 Curated Tracks + Custom Upload)"
+                                            helper="Filter by vibe, tap ▶ to listen, or upload your own MP3 / M4A / WAV track."
+                                        />
+                                    </div>
+
+                                    <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                                        <div>
+                                            <label className="field-label">Hook Headline</label>
+                                            <input className="form-field" value={hookText} onChange={(e) => setHookText(e.target.value)} />
+                                        </div>
+                                        <div>
+                                            <label className="field-label">Top Offer Badge</label>
+                                            <input className="form-field" value={offerBadge} onChange={(e) => setOfferBadge(e.target.value)} />
+                                        </div>
+                                        <div>
+                                            <label className="field-label">End CTA</label>
+                                            <input className="form-field" value={ctaText} onChange={(e) => setCtaText(e.target.value)} />
+                                        </div>
+                                    </div>
+                                </>
+                            ) : (
+                                <p className="mt-4 rounded-2xl bg-[var(--accent-light)] p-4 text-sm text-[var(--accent)]">
+                                    Your uploaded video is ready! Review or generate a caption below, then continue to Step 3 to publish to Instagram &amp; Facebook.
+                                </p>
+                            )}
+
+                            <div className="mt-5">
+                                <div className="mb-1.5 flex items-center justify-between">
+                                    <label className="field-label mb-0">Reel Caption</label>
+                                    <button
+                                        type="button"
+                                        disabled={writingAi}
+                                        onClick={writeCaptionWithAi}
+                                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline"
+                                    >
+                                        {writingAi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                                        Write with AI
+                                    </button>
+                                </div>
+                                <textarea rows={4} className="form-field" value={caption} onChange={(e) => setCaption(e.target.value)} />
+                            </div>
+
+                            {generating ? (
+                                <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                                    <div className="flex items-center justify-between text-sm font-bold text-[var(--ink)]">
+                                        <span className="flex items-center gap-2">
+                                            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                                            Generating your 9:16 Reel...
+                                        </span>
+                                        <span>{renderProgress}%</span>
+                                    </div>
+                                    <div className="mt-2.5 h-2.5 overflow-hidden rounded-full bg-[var(--border)]">
+                                        <div
+                                            className="h-full rounded-full bg-[linear-gradient(90deg,#1b4fd8,#38bdf8)] transition-all duration-200"
+                                            style={{ width: `${renderProgress}%` }}
+                                        />
                                     </div>
                                 </div>
                             ) : null}
 
-                            {showEditor && reelDraft.reel_video_url ? (
-                                <div className="dashboard-panel p-5">
-                                    <SectionHeading title="Edit reel" description="Trim, enhance, and apply text overlay before publishing." />
-                                    <div className="mt-4 grid gap-3">
-                                        <label className="grid gap-2 text-sm font-semibold">Filter
-                                            <select className="form-field" value={videoEdit.filter} onChange={(event) => setVideoEdit((current) => ({ ...current, filter: event.target.value }))}>
-                                                {Object.entries(videoFilterOptions).map(([value, option]) => <option key={value} value={value}>{option.label}</option>)}
-                                            </select>
-                                        </label>
-                                        <div className="grid grid-cols-2 gap-3">
-                                            <label className="grid gap-2 text-sm font-semibold">Start sec<input className="form-field" type="number" min="0" max="60" value={videoEdit.startAt} onChange={(event) => setVideoEdit((current) => ({ ...current, startAt: event.target.value }))} /></label>
-                                            <label className="grid gap-2 text-sm font-semibold">Length sec<input className="form-field" type="number" min="3" max="25" value={videoEdit.duration} onChange={(event) => setVideoEdit((current) => ({ ...current, duration: event.target.value }))} /></label>
-                                        </div>
-                                        <label className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-sm font-semibold">
-                                            <input type="checkbox" checked={videoEdit.overlay} onChange={(event) => setVideoEdit((current) => ({ ...current, overlay: event.target.checked }))} />
-                                            Add title, price, and CTA overlay
-                                        </label>
-                                        {reelDraft.reel_audio_url ? (
-                                            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-sm font-semibold text-[var(--mid)]">
-                                                <Music className="mr-2 inline h-4 w-4 text-[var(--accent)]" />
-                                                Save edited video will include: {reelDraft.reel_audio_track_name || "uploaded music"}
+                            <div className="mt-6 flex flex-wrap justify-between gap-3 border-t border-[var(--border)] pt-5">
+                                <button type="button" disabled={generating} onClick={() => setStep(1)} className="btn-secondary rounded-full">
+                                    <ArrowLeft className="h-4 w-4" />
+                                    Back
+                                </button>
+                                <button type="button" disabled={generating} onClick={handleGenerateAndContinue} className="btn-liquid">
+                                    {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                                    {generating
+                                        ? `Generating (${renderProgress}%)...`
+                                        : sourceMode === "video"
+                                            ? "Next: Publish Reel"
+                                            : "Generate Reel & Continue"}
+                                    <ArrowRight className="h-4 w-4" />
+                                </button>
+                            </div>
+                        </section>
+
+                        {/* Live 9:16 Preview Card */}
+                        <aside className="dashboard-panel mx-auto h-fit w-full max-w-[320px] p-4">
+                            <p className="mb-2 text-center text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">Live 9:16 Preview</p>
+                            <div
+                                className="relative aspect-[9/16] overflow-hidden rounded-[2rem] border border-[var(--border)] shadow-2xl"
+                                style={{ background: activePalette.bg }}
+                            >
+                                {sourceMode === "video" && uploadedVideoUrl ? (
+                                    <video src={uploadedVideoUrl} className="h-full w-full object-cover" muted autoPlay loop playsInline />
+                                ) : previewProduct ? (
+                                    <>
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                            src={previewProduct.cleaned_image_url || previewProduct.image_url}
+                                            alt={productName(previewProduct)}
+                                            className="h-full w-full object-cover"
+                                        />
+                                        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-transparent to-slate-950/30" />
+                                        {offerBadge.trim() ? (
+                                            <span
+                                                className="absolute left-4 top-5 rounded-full px-3 py-1 text-xs font-extrabold shadow"
+                                                style={{ background: activePalette.badgeBg, color: activePalette.badgeText }}
+                                            >
+                                                {offerBadge.trim()}
+                                            </span>
+                                        ) : null}
+                                        {hookText.trim() ? (
+                                            <div className="absolute inset-x-4 top-16 rounded-2xl bg-slate-950/65 px-3.5 py-2.5 text-sm font-bold text-white backdrop-blur">
+                                                {hookText.trim()}
                                             </div>
                                         ) : null}
-                                        <button type="button" className="btn-primary justify-center" disabled={Boolean(working)} onClick={() => applyVideoEdits()}>{working === "edit-video" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}Save edited video</button>
-                                    </div>
-                                </div>
+                                        <div className="absolute inset-x-4 bottom-5">
+                                            <p className="truncate text-lg font-extrabold text-white">{productName(previewProduct)}</p>
+                                            {Number(previewProduct.price || 0) > 0 ? (
+                                                <p className="text-base font-black" style={{ color: activePalette.accent }}>
+                                                    {formatINR(previewProduct.price)}
+                                                </p>
+                                            ) : null}
+                                            <p className="mt-1 text-xs font-bold text-white/90">{ctaText || "DM to order"}</p>
+                                            {musicUrl ? (
+                                                <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur">
+                                                    <Volume2 className="h-3 w-3" /> {musicName}
+                                                </p>
+                                            ) : null}
+                                        </div>
+                                    </>
+                                ) : null}
+                            </div>
+                        </aside>
+                    </div>
+                ) : null}
+
+                {/* STEP 3: Publish to Instagram & Facebook */}
+                {step === 3 ? (
+                    <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+                        <aside className="dashboard-panel mx-auto h-fit w-full max-w-[320px] p-4">
+                            <p className="mb-2 text-center text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">Generated Reel</p>
+                            <div className="aspect-[9/16] overflow-hidden rounded-[2rem] border border-[var(--border)] bg-slate-950 shadow-2xl">
+                                {finalVideoUrl ? (
+                                    <video src={finalVideoUrl} controls playsInline className="h-full w-full object-cover" />
+                                ) : null}
+                            </div>
+                            {finalVideoUrl ? (
+                                <a
+                                    href={finalVideoUrl}
+                                    download="orva-reel.webm"
+                                    className="btn-ghost btn-sm mt-3 w-full rounded-full"
+                                >
+                                    <Download className="h-4 w-4" />
+                                    Download Video
+                                </a>
                             ) : null}
-                            {!showEditor || !reelDraft.reel_video_url ? (
-                                <div className="dashboard-panel p-5">
-                                    <SectionHeading title="Edit reel" description="Upload or create a reel, then open the editor for trim, filter, and overlay controls." />
-                                    <button type="button" className="btn-secondary mt-4 justify-center" disabled={!reelDraft.reel_video_url} onClick={() => setShowEditor(true)}><SlidersHorizontal className="h-4 w-4" />Open editor</button>
+                        </aside>
+
+                        <section className="dashboard-panel p-5 sm:p-6">
+                            <h2 className="text-xl font-bold text-[var(--ink)]">Step 3: Publish Reel to Instagram &amp; Facebook</h2>
+                            <p className="mt-1 text-sm text-[var(--mid)]">Tap once to publish your Reel directly to your connected pages.</p>
+
+                            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="font-bold text-[var(--ink)]">Instagram Reels</span>
+                                        <span className={`dashboard-badge ${igConnected ? "badge-green" : "badge-warn"}`}>
+                                            {igConnected ? "Connected" : "Not connected"}
+                                        </span>
+                                    </div>
+                                    {!igConnected ? (
+                                        <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
+                                            Connect Instagram →
+                                        </Link>
+                                    ) : null}
+                                </div>
+                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                                    <div className="flex items-center justify-between">
+                                        <span className="font-bold text-[var(--ink)]">Facebook Reels</span>
+                                        <span className={`dashboard-badge ${fbConnected ? "badge-green" : "badge-warn"}`}>
+                                            {fbConnected ? "Connected" : "Not connected"}
+                                        </span>
+                                    </div>
+                                    {!fbConnected ? (
+                                        <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
+                                            Connect Facebook →
+                                        </Link>
+                                    ) : null}
+                                </div>
+                            </div>
+
+                            <div className="mt-5">
+                                <label className="field-label">Final Caption</label>
+                                <textarea rows={4} className="form-field" value={caption} onChange={(e) => setCaption(e.target.value)} />
+                            </div>
+
+                            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                                <button
+                                    type="button"
+                                    disabled={Boolean(publishing)}
+                                    onClick={() => publishReel(["instagram", "facebook"])}
+                                    className="btn-liquid w-full sm:col-span-2"
+                                >
+                                    {publishing === "instagram,facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                                    Publish Reel to Instagram &amp; Facebook
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={Boolean(publishing)}
+                                    onClick={() => publishReel(["instagram"])}
+                                    className="btn-secondary w-full rounded-full"
+                                >
+                                    {publishing === "instagram" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                                    Instagram Reel Only
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={Boolean(publishing)}
+                                    onClick={() => publishReel(["facebook"])}
+                                    className="btn-secondary w-full rounded-full"
+                                >
+                                    {publishing === "facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                                    Facebook Reel Only
+                                </button>
+                            </div>
+
+                            <div className="mt-4">
+                                <ScheduleOnCalendarBox
+                                    format="reel"
+                                    title={selectedProducts[0] ? productName(selectedProducts[0]) : "ORVA Reel"}
+                                    caption={caption.trim()}
+                                    mediaUrl={finalVideoUrl}
+                                    mediaKind="video"
+                                    productId={selectedProducts[0]?.id || null}
+                                    productIds={selectedProducts.map((p) => p.id)}
+                                    price={Number(selectedProducts[0]?.price || 0)}
+                                    igConnected={igConnected}
+                                    fbConnected={fbConnected}
+                                    onFeedback={setMessage}
+                                />
+                            </div>
+
+                            {Object.keys(publishResults).length > 0 ? (
+                                <div className="mt-5 grid gap-2.5">
+                                    {Object.entries(publishResults).map(([channel, res]) => (
+                                        <div
+                                            key={channel}
+                                            className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-sm ${
+                                                res.ok
+                                                    ? "border-emerald-300 bg-[var(--success-bg)] text-[var(--success)]"
+                                                    : "border-red-300 bg-[var(--danger-bg)] text-[var(--danger)]"
+                                            }`}
+                                        >
+                                            {res.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : null}
+                                            <p>
+                                                <strong className="capitalize">{channel}:</strong> {res.message}
+                                            </p>
+                                        </div>
+                                    ))}
                                 </div>
                             ) : null}
 
-                                    </div>
-                                </details>
-                            </>}
+                            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
+                                <button type="button" onClick={() => setStep(2)} className="btn-ghost rounded-full">
+                                    <ArrowLeft className="h-4 w-4" />
+                                    Back to Edit
+                                </button>
+                                <button type="button" onClick={copyCaption} className="btn-secondary rounded-full">
+                                    <Copy className="h-4 w-4" />
+                                    Copy Caption
+                                </button>
+                            </div>
                         </section>
-                    </div>
-                )}
-                {musicModalOpen ? (
-                    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-4 py-6 backdrop-blur-sm">
-                        <div className="max-h-[88vh] w-full max-w-3xl overflow-hidden rounded-[28px] border border-white/40 bg-white shadow-2xl">
-                            <div className="flex items-start justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-4">
-                                <div>
-                                    <p className="text-xs font-black uppercase tracking-[0.16em] text-[var(--accent)]">ORVA music library</p>
-                                    <h2 className="mt-1 text-2xl font-black text-[var(--ink)]">Choose reel music</h2>
-                                    <p className="mt-1 text-sm font-semibold leading-6 text-[var(--muted)]">Preview licensed tracks, then select one for your reel. The final video will include music after you save, enhance, or publish it.</p>
-                                </div>
-                                <button type="button" className="btn-secondary shrink-0" onClick={() => setMusicModalOpen(false)}>Close</button>
-                            </div>
-                            <div className="max-h-[68vh] overflow-y-auto p-5">
-                                {reelMusicLibrary.length ? (
-                                    <div className="grid gap-3 md:grid-cols-2">
-                                        {reelMusicLibrary.map((track) => {
-                                            const selected = reelDraft.reel_audio_url === track.url;
-                                            return (
-                                                <div
-                                                    key={track.id}
-                                                    className={`rounded-2xl border p-4 shadow-sm transition ${selected ? "border-[var(--accent)] bg-[var(--accent-light)] ring-4 ring-[var(--accent)]/10" : "border-[var(--border)] bg-white"}`}
-                                                >
-                                                    <div className="flex items-start justify-between gap-3">
-                                                        <div>
-                                                            <p className="text-base font-black text-[var(--ink)]">{track.name}</p>
-                                                            <p className="mt-1 text-xs font-semibold leading-5 text-[var(--muted)]">{track.mood}</p>
-                                                        </div>
-                                                        <span className="rounded-full bg-[var(--surface)] px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.12em] text-[var(--accent)]">{track.style}</span>
-                                                    </div>
-                                                    <p className="mt-3 text-sm font-semibold leading-6 text-[var(--mid)]">{track.bestFor}</p>
-                                                    <audio className="mt-3 w-full" src={track.url} controls preload="metadata" />
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => selectLibraryMusic(track)}
-                                                        disabled={Boolean(working)}
-                                                        className={selected ? "btn-secondary mt-3 w-full justify-center" : "btn-primary mt-3 w-full justify-center"}
-                                                    >
-                                                        <Volume2 className="h-4 w-4" />
-                                                        {selected ? "Selected" : "Use this music"}
-                                                    </button>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                ) : (
-                                    <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-6 text-center">
-                                        <Music className="mx-auto h-8 w-8 text-[var(--accent)]" />
-                                        <p className="mt-3 text-lg font-black text-[var(--ink)]">No library tracks added yet</p>
-                                        <p className="mx-auto mt-2 max-w-lg text-sm font-semibold leading-6 text-[var(--muted)]">Add licensed MP3/WAV files to <span className="font-black text-[var(--ink)]">public/orva-music</span> and list them in <span className="font-black text-[var(--ink)]">app/lib/reels.js</span>.</p>
-                                    </div>
-                                )}
-                                <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                    <p className="text-sm font-black text-[var(--ink)]">Have your own audio?</p>
-                                    <p className="mt-1 text-xs font-semibold leading-5 text-[var(--muted)]">Upload custom audio only if you own it or have permission to use it in business social media posts.</p>
-                                    <label className="btn-secondary mt-3 cursor-pointer justify-center">
-                                        {working === "upload-audio" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                                        Upload licensed audio
-                                        <input className="sr-only" type="file" accept="audio/mpeg,audio/mp3,audio/mp4,audio/aac,audio/wav,audio/x-wav,audio/ogg" onChange={uploadMusic} disabled={working === "upload-audio"} />
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 ) : null}
             </DashboardShell>

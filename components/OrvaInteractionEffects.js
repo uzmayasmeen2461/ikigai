@@ -13,17 +13,14 @@ const reactiveSelector = [
     ".btn-secondary",
     ".btn-ghost",
     ".btn-dark",
+    ".btn-liquid",
+    ".btn-liquid-glass",
+    ".liquid-fab",
 ].join(",");
 
 function canRunMotion() {
     if (typeof window === "undefined") return false;
     return !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function isTextEntryElement(element) {
-    if (!element) return false;
-    const tag = element.tagName?.toLowerCase();
-    return tag === "input" || tag === "textarea" || element.isContentEditable;
 }
 
 export function OrvaInteractionEffects() {
@@ -60,35 +57,10 @@ export function OrvaInteractionEffects() {
             target.style.setProperty("--orva-card-y", `${event.clientY - rect.top}px`);
         };
 
-        const handleKeyDown = (event) => {
-            if (!isTextEntryElement(event.target)) return;
-            if (event.metaKey || event.ctrlKey || event.altKey) return;
-            if (typeof event.key !== "string") return;
-            if (event.key.length > 1 && !["Backspace", "Enter", " "].includes(event.key)) return;
-
-            const rect = event.target.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
-
-            const spark = document.createElement("span");
-            spark.className = "orva-key-spark";
-            spark.setAttribute("aria-hidden", "true");
-            spark.textContent = event.key === "Backspace" ? "×" : event.key === "Enter" ? "↵" : "•";
-
-            const left = rect.left + Math.min(rect.width - 20, Math.max(18, rect.width * 0.72 + (Math.random() * 18 - 9)));
-            const top = rect.top + rect.height * 0.5 + (Math.random() * 12 - 6);
-            spark.style.left = `${left}px`;
-            spark.style.top = `${top}px`;
-
-            document.body.appendChild(spark);
-            window.setTimeout(() => spark.remove(), 720);
-        };
-
         window.addEventListener("pointermove", handlePointerMove, { passive: true });
-        window.addEventListener("keydown", handleKeyDown);
 
         return () => {
             window.removeEventListener("pointermove", handlePointerMove);
-            window.removeEventListener("keydown", handleKeyDown);
             if (frameRef.current) window.cancelAnimationFrame(frameRef.current);
         };
     }, []);
