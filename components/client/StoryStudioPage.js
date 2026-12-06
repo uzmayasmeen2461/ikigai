@@ -14,6 +14,7 @@ import {
     Minimize2,
     Music,
     Send,
+    SlidersHorizontal,
     Sparkles,
     Upload,
 } from "lucide-react";
@@ -361,6 +362,7 @@ export function StoryStudioPage() {
     const [showPrice, setShowPrice] = useState(true);
     const [musicUrl, setMusicUrl] = useState(reelMusicLibrary[0].url);
     const [musicName, setMusicName] = useState(reelMusicLibrary[0].name);
+    const [showMoreOptions, setShowMoreOptions] = useState(false);
 
     // Step 3 output & publish state
     const [renderedStoryUrl, setRenderedStoryUrl] = useState("");
@@ -602,44 +604,44 @@ export function StoryStudioPage() {
                     })}
                 </div>
 
-                {/* STEP 1: Pick Product or Upload */}
+                {/* STEP 1: Tap-and-Go Product Picker */}
                 {step === 1 ? (
-                    <section className="dashboard-panel p-5 sm:p-6">
-                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <section className="dashboard-panel p-3.5 sm:p-6">
+                        <div className="flex items-center justify-between gap-2">
                             <div>
-                                <h2 className="text-xl font-bold text-[var(--ink)]">Step 1: Choose a product or upload a photo</h2>
-                                <p className="mt-1 text-sm text-[var(--mid)]">
-                                    Tap any product from your ORVA inventory to design a Story with music in seconds.
+                                <h2 className="text-base font-extrabold text-[var(--ink)] sm:text-xl">Tap a product</h2>
+                                <p className="hidden text-sm text-[var(--mid)] sm:mt-0.5 sm:block">
+                                    Tap any product to design a Story with music in seconds.
                                 </p>
                             </div>
-                            <label className="btn-liquid cursor-pointer">
-                                <Upload className="h-4 w-4" />
-                                Upload Photo / Video
+                            <label className="btn-liquid btn-sm cursor-pointer">
+                                <Upload className="h-3.5 w-3.5" />
+                                Upload
                                 <input type="file" accept="image/*,video/*" className="sr-only" onChange={handleUploadFile} />
                             </label>
                         </div>
 
                         {loading ? (
-                            <div className="flex items-center gap-2 py-12 text-sm text-[var(--mid)]">
+                            <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
                                 <Loader2 className="h-4 w-4 animate-spin" />
                                 Loading products...
                             </div>
                         ) : !products.length ? (
                             <EmptyState
                                 icon={ImagePlus}
-                                title="No product photos uploaded yet"
-                                description="Upload product photos first, or tap Upload Photo / Video above to create a Story right now."
+                                title="No product photos yet"
+                                description="Tap Upload above to pick a photo or video."
                                 action={
-                                    <div className="mt-5 flex justify-center">
+                                    <div className="mt-4 flex justify-center">
                                         <Link href="/dashboard/upload-inventory/photos" className="btn-liquid">
-                                            Upload Product Photos
+                                            Upload Products
                                         </Link>
                                     </div>
                                 }
-                                className="mt-5"
+                                className="mt-4"
                             />
                         ) : (
-                            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                            <div className="mt-3.5 grid grid-cols-3 gap-2 sm:mt-5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
                                 {products.map((product) => {
                                     const img = product.cleaned_image_url || product.image_url;
                                     return (
@@ -647,14 +649,14 @@ export function StoryStudioPage() {
                                             key={product.id}
                                             type="button"
                                             onClick={() => selectProduct(product)}
-                                            className="interactive-tile group cursor-pointer overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--white)] p-2 text-left"
+                                            className="interactive-tile group cursor-pointer overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--white)] p-1.5 text-left active:scale-95 sm:p-2"
                                         >
-                                            <div className="aspect-square overflow-hidden rounded-xl bg-[var(--surface)] p-1">
+                                            <div className="aspect-square overflow-hidden rounded-xl bg-[var(--surface)] p-0.5 sm:p-1">
                                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                <img src={img} alt={productName(product)} className="h-full w-full rounded-lg object-contain transition duration-300 group-hover:scale-105" />
+                                                <img src={img} alt={productName(product)} className="h-full w-full rounded-lg object-contain" />
                                             </div>
-                                            <p className="mt-2 truncate text-xs font-bold text-[var(--ink)]">{productName(product)}</p>
-                                            <p className="text-xs font-semibold text-[var(--accent)]">{formatINR(product.price || 0)}</p>
+                                            <p className="mt-1.5 truncate text-[11px] font-bold text-[var(--ink)] sm:text-xs">{productName(product)}</p>
+                                            <p className="text-[11px] font-extrabold text-[var(--accent)] sm:text-xs">{formatINR(product.price || 0)}</p>
                                         </button>
                                     );
                                 })}
@@ -663,166 +665,14 @@ export function StoryStudioPage() {
                     </section>
                 ) : null}
 
-                {/* STEP 2: Style Story & Add Music */}
+                {/* STEP 2: Preview FIRST on Mobile + Style & Music Dropdown */}
                 {step === 2 ? (
-                    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-                        <section className="dashboard-panel space-y-5 p-5 sm:p-6">
-                            <div>
-                                <h2 className="text-xl font-bold text-[var(--ink)]">Step 2: Style Story &amp; Add Music</h2>
-                                <p className="mt-1 text-sm text-[var(--mid)]">Pick a Story look and soundtrack — adding music automatically turns your Story into an animated video Story!</p>
-                            </div>
-
-                            {mediaKind === "image" ? (
-                                <>
-                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                        {storyTemplates.map((tpl) => {
-                                            const active = tpl.id === templateId;
-                                            return (
-                                                <button
-                                                    key={tpl.id}
-                                                    type="button"
-                                                    onClick={() => setTemplateId(tpl.id)}
-                                                    className={`cursor-pointer overflow-hidden rounded-2xl border-2 p-2.5 text-left transition ${
-                                                        active ? "border-[var(--accent)] shadow-md" : "border-[var(--border)]"
-                                                    }`}
-                                                >
-                                                    <div className="h-12 rounded-xl" style={{ background: tpl.bg }} />
-                                                    <p className="mt-2 text-xs font-bold text-[var(--ink)]">{tpl.name}</p>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-
-                                    {/* Framing toggle so products are never zoomed awkwardly */}
-                                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-                                        <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink3)]">Image Framing</span>
-                                        <div className="flex gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => setFitMode("fit")}
-                                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${fitMode === "fit" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"}`}
-                                            >
-                                                <Minimize2 className="h-3.5 w-3.5" /> Fit Full (No Crop)
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setFitMode("fill")}
-                                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition ${fitMode === "fill" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"}`}
-                                            >
-                                                <Maximize2 className="h-3.5 w-3.5" /> Fill Frame
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    {/* Curated & Custom Music Picker */}
-                                    <MusicPicker
-                                        selectedUrl={musicUrl}
-                                        selectedName={musicName}
-                                        onChange={({ url, name }) => {
-                                            setMusicUrl(url);
-                                            setMusicName(name);
-                                        }}
-                                        onFeedback={setMessage}
-                                        label="Story Music (Recommended)"
-                                        helper="Choose from 12 curated tracks or upload your own MP3/M4A. Adding music creates an animated 9:16 Video Story."
-                                    />
-
-                                    <div className="grid gap-4 sm:grid-cols-2">
-                                        <div>
-                                            <label className="field-label">Product / Headline</label>
-                                            <input className="form-field" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Product title" />
-                                        </div>
-                                        <div>
-                                            <label className="field-label">Price (₹)</label>
-                                            <input className="form-field" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} placeholder="1299" />
-                                        </div>
-                                    </div>
-
-                                    <div>
-                                        <label className="field-label">Top Sticker</label>
-                                        <div className="mb-2 flex flex-wrap gap-1.5">
-                                            {stickerPresets.map((preset) => (
-                                                <button
-                                                    key={preset}
-                                                    type="button"
-                                                    onClick={() => setBadge(preset)}
-                                                    className={`cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition ${badge === preset ? "bg-[var(--accent)] text-white" : "bg-[var(--surface)] text-[var(--mid)] hover:text-[var(--ink)]"}`}
-                                                >
-                                                    {preset}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        <input className="form-field" value={badge} onChange={(e) => setBadge(e.target.value)} placeholder="e.g. New Arrival" />
-                                    </div>
-
-                                    <div>
-                                        <label className="field-label">Call to Action Button</label>
-                                        <div className="mb-2 flex flex-wrap gap-1.5">
-                                            {ctaPresets.map((preset) => (
-                                                <button
-                                                    key={preset}
-                                                    type="button"
-                                                    onClick={() => setCta(preset)}
-                                                    className={`cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition ${cta === preset ? "bg-[var(--accent)] text-white" : "bg-[var(--surface)] text-[var(--mid)] hover:text-[var(--ink)]"}`}
-                                                >
-                                                    {preset}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        <input className="form-field" value={cta} onChange={(e) => setCta(e.target.value)} placeholder="DM to Order" />
-                                    </div>
-
-                                    <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-semibold text-[var(--ink)]">
-                                        <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
-                                        Display price on Story
-                                    </label>
-                                </>
-                            ) : (
-                                <p className="rounded-2xl bg-[var(--accent-light)] p-4 text-sm text-[var(--accent)]">
-                                    Video Story selected! Tap Next to upload &amp; publish your video straight to Instagram &amp; Facebook Stories.
-                                </p>
-                            )}
-
-                            {rendering ? (
-                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                    <div className="flex items-center justify-between text-sm font-bold text-[var(--ink)]">
-                                        <span className="flex items-center gap-2">
-                                            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
-                                            {musicUrl && mediaKind === "image" ? "Creating animated Video Story with music..." : "Preparing your Story..."}
-                                        </span>
-                                        <span>{renderProgress}%</span>
-                                    </div>
-                                    <div className="mt-2.5 h-2.5 overflow-hidden rounded-full bg-[var(--border)]">
-                                        <div
-                                            className="h-full rounded-full bg-[linear-gradient(90deg,#1b4fd8,#38bdf8)] transition-all duration-200"
-                                            style={{ width: `${renderProgress}%` }}
-                                        />
-                                    </div>
-                                </div>
-                            ) : null}
-
-                            <div className="flex flex-wrap justify-between gap-3 border-t border-[var(--border)] pt-4">
-                                <button type="button" disabled={rendering} onClick={() => setStep(1)} className="btn-secondary rounded-full">
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Change Media
-                                </button>
-                                <button type="button" disabled={rendering} onClick={goToStep3} className="btn-liquid">
-                                    {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                                    {rendering
-                                        ? `Rendering (${renderProgress}%)...`
-                                        : musicUrl && mediaKind === "image"
-                                            ? "Generate Video Story with Music"
-                                            : "Next: Publish Story"}
-                                    <ArrowRight className="h-4 w-4" />
-                                </button>
-                            </div>
-                        </section>
-
-                        {/* Live 9:16 Story Preview */}
-                        <aside className="dashboard-panel mx-auto h-fit w-full max-w-[320px] p-4">
-                            <p className="mb-2 text-center text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">9:16 Story Preview</p>
+                    <div className="grid gap-4 lg:grid-cols-[1fr_340px] lg:gap-6">
+                        {/* Live 9:16 Story Preview — FIRST ON MOBILE! */}
+                        <aside className="dashboard-panel order-first mx-auto h-fit w-full p-3.5 sm:p-4 lg:order-last lg:max-w-[340px]">
+                            <p className="mb-2 text-center text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--accent)]">Live Story Demo</p>
                             <div
-                                className="relative flex aspect-[9/16] flex-col items-center justify-between overflow-hidden rounded-[2rem] p-5 text-center shadow-2xl"
+                                className="relative mx-auto flex aspect-[9/16] max-w-[185px] flex-col items-center justify-between overflow-hidden rounded-[1.6rem] p-3 text-center shadow-2xl sm:max-w-[260px] sm:rounded-[2rem] sm:p-5 lg:max-w-none"
                                 style={{ background: activeTemplate.bg }}
                             >
                                 <div className="flex w-full gap-1">
@@ -832,7 +682,7 @@ export function StoryStudioPage() {
 
                                 {badge.trim() ? (
                                     <span
-                                        className="rounded-full px-4 py-1.5 text-xs font-extrabold shadow-lg"
+                                        className="rounded-full px-3 py-1 text-[10px] font-extrabold shadow sm:px-4 sm:py-1.5 sm:text-xs"
                                         style={{ background: activeTemplate.badgeBg, color: activeTemplate.badgeText }}
                                     >
                                         {badge.trim()}
@@ -840,53 +690,219 @@ export function StoryStudioPage() {
                                 ) : <span />}
 
                                 <div
-                                    className="my-2 aspect-[4/5] w-full overflow-hidden rounded-3xl border-2 border-white/30 shadow-xl"
-                                    style={{ background: activeTemplate.cardBg, padding: fitMode === "fit" ? "8px" : "0px" }}
+                                    className="my-1.5 aspect-[4/5] w-full overflow-hidden rounded-2xl border-2 border-white/30 shadow-xl sm:my-2 sm:rounded-3xl"
+                                    style={{ background: activeTemplate.cardBg, padding: fitMode === "fit" ? "6px" : "0px" }}
                                 >
                                     {mediaKind === "video" ? (
-                                        <video src={sourceMediaUrl} className="h-full w-full rounded-2xl object-cover" autoPlay muted loop playsInline />
+                                        <video src={sourceMediaUrl} className="h-full w-full rounded-xl object-cover" autoPlay muted loop playsInline />
                                     ) : (
                                         // eslint-disable-next-line @next/next/no-img-element
                                         <img
                                             src={sourceMediaUrl}
                                             alt={title}
-                                            className={`h-full w-full rounded-2xl ${fitMode === "fill" ? "object-cover" : "object-contain"}`}
+                                            className={`h-full w-full rounded-xl ${fitMode === "fill" ? "object-cover" : "object-contain"}`}
                                         />
                                     )}
                                 </div>
 
                                 <div className="w-full">
-                                    <p className="truncate text-lg font-extrabold text-white">{title || "Featured Pick"}</p>
+                                    <p className="truncate text-sm font-extrabold text-white sm:text-lg">{title || "Featured Pick"}</p>
                                     {showPrice && Number(price || 0) > 0 ? (
-                                        <p className="text-base font-black" style={{ color: activeTemplate.accent }}>
+                                        <p className="text-xs font-black sm:text-base" style={{ color: activeTemplate.accent }}>
                                             {formatINR(price)}
                                         </p>
                                     ) : null}
                                     {cta.trim() ? (
-                                        <span className="mt-2 inline-block w-full rounded-full bg-white/95 py-2 text-xs font-extrabold text-slate-950 shadow-lg">
+                                        <span className="mt-1.5 inline-block w-full rounded-full bg-white/95 py-1.5 text-[10px] font-extrabold text-slate-950 shadow sm:mt-2 sm:py-2 sm:text-xs">
                                             {cta.trim()}
                                         </span>
                                     ) : null}
                                     {musicUrl && mediaKind === "image" ? (
-                                        <span className="mt-2 inline-flex max-w-full items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-white backdrop-blur">
-                                            <Music className="h-3 w-3 shrink-0" />
-                                            <span className="truncate">{musicName || "Custom Music"}</span>
+                                        <span className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold text-white backdrop-blur sm:mt-2 sm:text-[11px]">
+                                            <Music className="h-2.5 w-2.5 shrink-0 sm:h-3 sm:w-3" />
+                                            <span className="truncate">{musicName || "Music"}</span>
                                         </span>
                                     ) : null}
                                 </div>
                             </div>
                         </aside>
+
+                        <section className="dashboard-panel space-y-4 p-4 sm:space-y-5 sm:p-6">
+                            {mediaKind === "image" ? (
+                                <>
+                                    {/* 1-Row Swipeable Template Chips on Mobile */}
+                                    <div>
+                                        <label className="field-label">Story Style</label>
+                                        <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1.5 sm:grid sm:grid-cols-4 sm:gap-3 sm:overflow-visible">
+                                            {storyTemplates.map((tpl) => {
+                                                const active = tpl.id === templateId;
+                                                return (
+                                                    <button
+                                                        key={tpl.id}
+                                                        type="button"
+                                                        onClick={() => setTemplateId(tpl.id)}
+                                                        className={`w-28 shrink-0 snap-start cursor-pointer overflow-hidden rounded-2xl border-2 p-2 text-left transition active:scale-95 sm:w-auto sm:p-2.5 ${
+                                                            active ? "border-[var(--accent)] shadow-md" : "border-[var(--border)]"
+                                                        }`}
+                                                    >
+                                                        <div className="h-9 rounded-xl sm:h-12" style={{ background: tpl.bg }} />
+                                                        <p className="mt-1.5 truncate text-xs font-bold text-[var(--ink)]">{tpl.name}</p>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* Compact 1-Row Music Dropdown */}
+                                    <MusicPicker
+                                        selectedUrl={musicUrl}
+                                        selectedName={musicName}
+                                        onChange={({ url, name }) => {
+                                            setMusicUrl(url);
+                                            setMusicName(name);
+                                        }}
+                                        onFeedback={setMessage}
+                                        label="Story Music"
+                                        helper="Adding music creates an animated 9:16 Video Story with audio."
+                                    />
+
+                                    {/* Collapsible Extra Customization on Mobile (Always open on sm+) */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowMoreOptions((v) => !v)}
+                                        className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-bold text-[var(--ink)] sm:hidden"
+                                    >
+                                        <span className="flex items-center gap-2">
+                                            <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                            Edit Title, Price, Sticker &amp; Frame
+                                        </span>
+                                        <span className="text-[var(--accent)]">{showMoreOptions ? "Hide" : "Edit"}</span>
+                                    </button>
+
+                                    <div className={`${showMoreOptions ? "block" : "hidden"} space-y-4 sm:block`}>
+                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5">
+                                            <span className="text-xs font-bold uppercase tracking-wider text-[var(--ink3)]">Framing</span>
+                                            <div className="flex gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFitMode("fit")}
+                                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${fitMode === "fit" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"}`}
+                                                >
+                                                    <Minimize2 className="h-3 w-3" /> Fit Full
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setFitMode("fill")}
+                                                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${fitMode === "fill" ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"}`}
+                                                >
+                                                    <Maximize2 className="h-3 w-3" /> Fill
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="grid gap-3 sm:grid-cols-2">
+                                            <div>
+                                                <label className="field-label">Headline</label>
+                                                <input className="form-field py-2 text-sm" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Product title" />
+                                            </div>
+                                            <div>
+                                                <label className="field-label">Price (₹)</label>
+                                                <input className="form-field py-2 text-sm" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} placeholder="1299" />
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className="field-label">Top Sticker</label>
+                                            <div className="mb-1.5 flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
+                                                {stickerPresets.map((preset) => (
+                                                    <button
+                                                        key={preset}
+                                                        type="button"
+                                                        onClick={() => setBadge(preset)}
+                                                        className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition ${badge === preset ? "bg-[var(--accent)] text-white" : "bg-[var(--surface)] text-[var(--mid)]"}`}
+                                                    >
+                                                        {preset}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <input className="form-field py-2 text-sm" value={badge} onChange={(e) => setBadge(e.target.value)} placeholder="New Arrival" />
+                                        </div>
+
+                                        <div>
+                                            <label className="field-label">Call to Action</label>
+                                            <div className="mb-1.5 flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap">
+                                                {ctaPresets.map((preset) => (
+                                                    <button
+                                                        key={preset}
+                                                        type="button"
+                                                        onClick={() => setCta(preset)}
+                                                        className={`shrink-0 cursor-pointer rounded-full px-3 py-1 text-xs font-bold transition ${cta === preset ? "bg-[var(--accent)] text-white" : "bg-[var(--surface)] text-[var(--mid)]"}`}
+                                                    >
+                                                        {preset}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <input className="form-field py-2 text-sm" value={cta} onChange={(e) => setCta(e.target.value)} placeholder="DM to Order" />
+                                        </div>
+
+                                        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-bold text-[var(--ink)]">
+                                            <input type="checkbox" className="h-4 w-4 accent-blue-700" checked={showPrice} onChange={(e) => setShowPrice(e.target.checked)} />
+                                            Display price on Story
+                                        </label>
+                                    </div>
+                                </>
+                            ) : (
+                                <p className="rounded-2xl bg-[var(--accent-light)] p-3.5 text-xs font-bold text-[var(--accent)] sm:text-sm">
+                                    Video Story ready! Tap Next to publish directly to IG &amp; FB Stories.
+                                </p>
+                            )}
+
+                            {rendering ? (
+                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
+                                    <div className="flex items-center justify-between text-xs font-bold text-[var(--ink)] sm:text-sm">
+                                        <span className="flex items-center gap-2">
+                                            <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                                            {musicUrl && mediaKind === "image" ? "Creating Story with music..." : "Preparing Story..."}
+                                        </span>
+                                        <span>{renderProgress}%</span>
+                                    </div>
+                                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--border)]">
+                                        <div
+                                            className="h-full rounded-full bg-[linear-gradient(90deg,#1b4fd8,#38bdf8)] transition-all duration-200"
+                                            style={{ width: `${renderProgress}%` }}
+                                        />
+                                    </div>
+                                </div>
+                            ) : null}
+
+                            {/* Sticky Bottom Action Bar on Mobile */}
+                            <div className="sticky bottom-[5.25rem] z-20 flex items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-2.5 shadow-xl backdrop-blur-xl sm:static sm:border-0 sm:border-t sm:border-[var(--border)] sm:bg-transparent sm:p-0 sm:pt-4 sm:shadow-none">
+                                <button type="button" disabled={rendering} onClick={() => setStep(1)} className="btn-secondary btn-sm rounded-full px-4">
+                                    <ArrowLeft className="h-4 w-4" />
+                                    Back
+                                </button>
+                                <button type="button" disabled={rendering} onClick={goToStep3} className="btn-liquid flex-1 sm:flex-none">
+                                    {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                                    {rendering
+                                        ? `Rendering ${renderProgress}%`
+                                        : musicUrl && mediaKind === "image"
+                                            ? "Generate & Publish ♪"
+                                            : "Next: Publish"}
+                                    <ArrowRight className="h-4 w-4" />
+                                </button>
+                            </div>
+                        </section>
                     </div>
                 ) : null}
 
-                {/* STEP 3: Publish Story */}
+                {/* STEP 3: 1-Tap Publish Story */}
                 {step === 3 ? (
-                    <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
-                        <aside className="dashboard-panel mx-auto h-fit w-full max-w-[320px] p-4">
-                            <p className="mb-2 text-center text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">
-                                {outputKind === "video" ? "Final Video Story (With Audio)" : "Final 9:16 Story"}
+                    <div className="grid gap-4 lg:grid-cols-[320px_1fr] lg:gap-6">
+                        <aside className="dashboard-panel mx-auto h-fit w-full p-3.5 sm:p-4 lg:max-w-[320px]">
+                            <p className="mb-2 text-center text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--accent)]">
+                                {outputKind === "video" ? "Final Video Story ♪" : "Final Story"}
                             </p>
-                            <div className="aspect-[9/16] overflow-hidden rounded-[2rem] border border-[var(--border)] bg-slate-950 shadow-2xl">
+                            <div className="mx-auto aspect-[9/16] max-w-[200px] overflow-hidden rounded-[1.6rem] border border-[var(--border)] bg-slate-950 shadow-2xl sm:max-w-[260px] sm:rounded-[2rem] lg:max-w-none">
                                 {outputKind === "video" ? (
                                     <video src={renderedStoryUrl || sourceMediaUrl} className="h-full w-full object-cover" controls autoPlay loop playsInline />
                                 ) : (
@@ -894,50 +910,27 @@ export function StoryStudioPage() {
                                     <img src={renderedStoryUrl || sourceMediaUrl} alt="Final Story" className="h-full w-full object-contain" />
                                 )}
                             </div>
-                            <button type="button" onClick={downloadStory} className="btn-ghost btn-sm mt-3 w-full rounded-full">
-                                <Download className="h-4 w-4" />
-                                {outputKind === "video" ? "Download Video Story" : "Download Story Image"}
+                            <button type="button" onClick={downloadStory} className="btn-ghost btn-sm mt-2.5 w-full rounded-full">
+                                <Download className="h-3.5 w-3.5" />
+                                {outputKind === "video" ? "Download Video" : "Download Image"}
                             </button>
                         </aside>
 
-                        <section className="dashboard-panel p-5 sm:p-6">
-                            <h2 className="text-xl font-bold text-[var(--ink)]">Step 3: Publish Story to Instagram &amp; Facebook</h2>
-                            <p className="mt-1 text-sm text-[var(--mid)]">
-                                {outputKind === "video"
-                                    ? "Your animated Story with music is ready! Tap once to publish to Instagram & Facebook Stories."
-                                    : "Tap once to publish directly to your connected Story feed."}
-                            </p>
-
-                            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-bold text-[var(--ink)]">Instagram Story</span>
-                                        <span className={`dashboard-badge ${igConnected ? "badge-green" : "badge-warn"}`}>
-                                            {igConnected ? "Connected" : "Not connected"}
-                                        </span>
-                                    </div>
-                                    {!igConnected ? (
-                                        <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
-                                            Connect Instagram →
-                                        </Link>
-                                    ) : null}
-                                </div>
-                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-bold text-[var(--ink)]">Facebook Story</span>
-                                        <span className={`dashboard-badge ${fbConnected ? "badge-green" : "badge-warn"}`}>
-                                            {fbConnected ? "Connected" : "Not connected"}
-                                        </span>
-                                    </div>
-                                    {!fbConnected ? (
-                                        <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
-                                            Connect Facebook →
-                                        </Link>
-                                    ) : null}
+                        <section className="dashboard-panel p-4 sm:p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="text-lg font-extrabold text-[var(--ink)] sm:text-xl">Publish Story</h2>
+                                <div className="flex gap-1.5">
+                                    <span className={`dashboard-badge ${igConnected ? "badge-green" : "badge-warn"}`}>IG {igConnected ? "✓" : "!"}</span>
+                                    <span className={`dashboard-badge ${fbConnected ? "badge-green" : "badge-warn"}`}>FB {fbConnected ? "✓" : "!"}</span>
                                 </div>
                             </div>
+                            {!igConnected || !fbConnected ? (
+                                <Link href="/dashboard/connections" className="mt-1.5 inline-block text-xs font-bold text-[var(--accent)] underline">
+                                    Connect Instagram or Facebook →
+                                </Link>
+                            ) : null}
 
-                            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+                            <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
                                 <button
                                     type="button"
                                     disabled={Boolean(publishing)}
@@ -945,29 +938,29 @@ export function StoryStudioPage() {
                                     className="btn-liquid w-full sm:col-span-2"
                                 >
                                     {publishing === "instagram,facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    Publish Story to Instagram &amp; Facebook
+                                    Publish Story (IG &amp; FB)
                                 </button>
                                 <button
                                     type="button"
                                     disabled={Boolean(publishing)}
                                     onClick={() => publishStory(["instagram"])}
-                                    className="btn-secondary w-full rounded-full"
+                                    className="btn-secondary w-full rounded-full text-xs sm:text-sm"
                                 >
                                     {publishing === "instagram" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    Instagram Story Only
+                                    Instagram Only
                                 </button>
                                 <button
                                     type="button"
                                     disabled={Boolean(publishing)}
                                     onClick={() => publishStory(["facebook"])}
-                                    className="btn-secondary w-full rounded-full"
+                                    className="btn-secondary w-full rounded-full text-xs sm:text-sm"
                                 >
                                     {publishing === "facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    Facebook Story Only
+                                    Facebook Only
                                 </button>
                             </div>
 
-                            <div className="mt-4">
+                            <div className="mt-3.5">
                                 <ScheduleOnCalendarBox
                                     format="story"
                                     title={title || "Scheduled Story"}
@@ -983,29 +976,26 @@ export function StoryStudioPage() {
                             </div>
 
                             {results ? (
-                                <div className="mt-5 grid gap-2.5">
+                                <div className="mt-4 grid gap-2">
                                     {Object.entries(results).map(([channel, res]) => (
                                         <div
                                             key={channel}
-                                            className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-sm ${
+                                            className={`flex items-start gap-2 rounded-2xl border p-3 text-xs sm:text-sm ${
                                                 res.ok
                                                     ? "border-emerald-300 bg-[var(--success-bg)] text-[var(--success)]"
                                                     : "border-red-300 bg-[var(--danger-bg)] text-[var(--danger)]"
                                             }`}
                                         >
                                             {res.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : null}
-                                            <p>
-                                                <strong className="capitalize">{channel}:</strong> {res.message}
-                                            </p>
+                                            <p><strong className="capitalize">{channel}:</strong> {res.message}</p>
                                         </div>
                                     ))}
                                 </div>
                             ) : null}
 
-                            <div className="mt-6 border-t border-[var(--border)] pt-4">
-                                <button type="button" onClick={() => setStep(2)} className="btn-ghost rounded-full">
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Back to Story Design &amp; Music
+                            <div className="mt-5 border-t border-[var(--border)] pt-3.5">
+                                <button type="button" onClick={() => setStep(2)} className="btn-ghost btn-sm rounded-full">
+                                    <ArrowLeft className="h-4 w-4" /> Edit Style / Music
                                 </button>
                             </div>
                         </section>

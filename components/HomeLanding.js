@@ -29,11 +29,11 @@ import { formatINR } from "../app/lib/pricing";
 
 const services = [
     {
-        title: "7-Day Free Trial",
-        desc: "Try ORVA with your real products before paying.",
+        title: "3-Day Free Trial",
+        desc: "Try ORVA with your real products for 3 days from registration before paying.",
         bullets: ["Inventory upload", "Preview Studio", "Basic social content"],
         price: 0,
-        turnaround: "Free for 7 days",
+        turnaround: "Free for 3 days",
         icon: Sparkles,
     },
     {
@@ -382,7 +382,7 @@ export function HomeLanding() {
                 <SectionHeader
                     eyebrow="Services & Pricing"
                     title="Start Free, Then Choose The Right ORVA Plan"
-                    desc="Every client gets 7 days free. After that, pricing is confirmed manually based on setup, catalog management, and automation needs."
+                    desc="Every client gets a strict 3-day free trial from registration. After that, contact ORVA Admin at +91 92813 07982 to confirm your setup, catalog management, or automation plan."
                 />
 
                 <div className="mt-14 grid gap-6 md:grid-cols-2 xl:grid-cols-3">

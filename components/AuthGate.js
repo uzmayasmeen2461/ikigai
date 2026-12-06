@@ -3,12 +3,12 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-    Clock3,
     Loader2,
     LockKeyhole,
     LogOut,
     Mail,
     MessageCircle,
+    Phone,
     RefreshCw,
     ShieldCheck,
     Sparkles,
@@ -62,11 +62,29 @@ function AuthError({ onRetry }) {
     );
 }
 
+function formatTrialIst(value) {
+    if (!value) return "";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return "";
+    return new Intl.DateTimeFormat("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+    }).format(parsed) + " IST";
+}
+
 function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking }) {
     const contactEmail = trialInfo?.adminContact?.email || BRAND.supportEmail;
     const contactPhone = trialInfo?.adminContact?.phone || "+91 92813 07982";
+    const telDigits = contactPhone.replace(/[^\d+]/g, "") || "+919281307982";
     const whatsappUrl = trialInfo?.adminContact?.whatsappUrl
         || "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20my%203-day%20free%20trial%20has%20ended.%20Please%20share%20payment%20details%20to%20activate%20my%20account.";
+    const registeredLabel = formatTrialIst(trialInfo?.registeredAt);
+    const endedLabel = formatTrialIst(trialInfo?.trialEndsAt);
 
     return (
         <main className="gradient-page relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 sm:px-6">
@@ -81,27 +99,44 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                 </div>
 
                 <div className="mt-5 text-center">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--warn-bg)] px-3.5 py-1 text-xs font-bold text-[var(--warn)]">
-                        <Clock3 className="h-3.5 w-3.5" />
-                        3-Day Free Trial Ended
-                    </span>
-                    <h1 className="mt-4 text-2xl font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
+                    <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--warn)]">
+                        Strict 3-Day Free Trial Ended
+                    </p>
+                    <h1 className="mt-2.5 text-2xl font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
                         Contact ORVA Admin to continue
                     </h1>
                     <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[var(--mid)]">
-                        Your 3-day free trial for testing ORVA has finished. Online checkout is coming soon — please contact the ORVA Admin to complete your payment and unlock full access right away.
+                        Your 3-day free trial from registration has ended. Please contact the ORVA Admin on the official mobile number below to complete payment and activate your account immediately.
                     </p>
                 </div>
 
-                <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm">
+                <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-emerald-700">ORVA Admin Mobile / WhatsApp</p>
+                    <a
+                        href={`tel:${telDigits}`}
+                        className="mt-1 inline-block text-2xl font-black tracking-tight text-emerald-950 hover:underline sm:text-3xl"
+                    >
+                        {contactPhone}
+                    </a>
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-sm">
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-[var(--mid)]">Account</span>
                         <span className="truncate font-semibold text-[var(--ink)]">{email || "Business Owner"}</span>
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                        <span className="text-[var(--mid)]">Admin Phone / WhatsApp</span>
-                        <span className="font-semibold text-[var(--ink)]">{contactPhone}</span>
-                    </div>
+                    {registeredLabel ? (
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                            <span className="text-[var(--mid)]">Registered On</span>
+                            <span className="font-semibold text-[var(--ink)]">{registeredLabel}</span>
+                        </div>
+                    ) : null}
+                    {endedLabel ? (
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                            <span className="text-[var(--mid)]">3-Day Trial Ended</span>
+                            <span className="font-semibold text-[var(--danger)]">{endedLabel}</span>
+                        </div>
+                    ) : null}
                     <div className="mt-2 flex items-center justify-between gap-2">
                         <span className="text-[var(--mid)]">Admin Email</span>
                         <span className="truncate font-semibold text-[var(--accent)]">{contactEmail}</span>
@@ -119,11 +154,21 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                         WhatsApp Admin
                     </a>
                     <a
-                        href={`mailto:${contactEmail}?subject=${encodeURIComponent("Activate my ORVA Business Account")}&body=${encodeURIComponent(`Hi ORVA Admin,\n\nMy 3-day free trial ended for ${email || "my account"}. Please share payment instructions to activate my account.\n`)}`}
-                        className="btn-secondary w-full rounded-full"
+                        href={`tel:${telDigits}`}
+                        className="btn-liquid w-full"
                     >
-                        <Mail className="h-4 w-4" />
-                        Email Admin
+                        <Phone className="h-4 w-4" />
+                        Call {contactPhone}
+                    </a>
+                </div>
+
+                <div className="mt-3 text-center">
+                    <a
+                        href={`mailto:${contactEmail}?subject=${encodeURIComponent("Activate my ORVA Business Account")}&body=${encodeURIComponent(`Hi ORVA Admin,\n\nMy 3-day free trial ended for ${email || "my account"}. Please share payment instructions to activate my account.\n`)}`}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent)] hover:underline"
+                    >
+                        <Mail className="h-3.5 w-3.5" />
+                        Or email {contactEmail}
                     </a>
                 </div>
 
@@ -243,6 +288,29 @@ export function AuthGate({ allowedRoles, children }) {
             listener.subscription.unsubscribe();
         };
     }, [allowedRoleKey, pathname, router]);
+
+    // Live watcher: monitor the strict 3-day window from registration every minute and lock immediately on expiry.
+    useEffect(() => {
+        if (status !== "ready" || !trialInfo?.isTrial || trialInfo?.isPaid || !trialInfo?.trialEndsAt) return undefined;
+        const endMs = new Date(trialInfo.trialEndsAt).getTime();
+        if (!Number.isFinite(endMs)) return undefined;
+
+        const tick = () => {
+            const remainingMs = endMs - Date.now();
+            if (remainingMs <= 0) {
+                setTrialInfo((prev) => (prev ? { ...prev, accessGranted: false, trialExpired: true, daysRemaining: 0, hoursRemaining: 0 } : prev));
+                setStatus("trial_expired");
+                return;
+            }
+            const daysRemaining = Math.floor(remainingMs / (24 * 60 * 60 * 1000));
+            const hoursRemaining = Math.max(0, Math.ceil((remainingMs - daysRemaining * 24 * 60 * 60 * 1000) / (60 * 60 * 1000)));
+            setTrialInfo((prev) => (prev ? { ...prev, daysRemaining, hoursRemaining } : prev));
+        };
+
+        tick();
+        const timer = window.setInterval(tick, 60 * 1000);
+        return () => window.clearInterval(timer);
+    }, [status, trialInfo?.isPaid, trialInfo?.isTrial, trialInfo?.trialEndsAt]);
 
     const handleRefreshTrial = async () => {
         setRechecking(true);

@@ -171,12 +171,12 @@ export function ClientOnboardingFlow({ showActiveInventory = false }) {
 
     return (
         <AuthGate allowedRoles="client">
-            <DashboardShell role="client" eyebrow="Onboarding" title={paidActive ? "ORVA is active" : isTrial ? "Free trial active" : "Start ORVA"} description="Start with 7 days free. After trial, submit your setup request and ORVA admin will confirm pricing manually.">
+            <DashboardShell role="client" eyebrow="Onboarding" title={paidActive ? "ORVA is active" : isTrial ? "3-Day Free Trial Active" : "Start ORVA"} description="Start with a strict 3-day free trial from registration. After your trial, contact ORVA Admin at +91 92813 07982 to confirm pricing and activate.">
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
 
                 {isTrial ? (
                     <section className="dashboard-panel mb-5 p-5">
-                        <SectionHeading title="Your 7-day free trial is active" description={`Trial access${subscription?.end_date ? ` until ${formatStableDate(subscription.end_date)}` : ""}. You can use ORVA now and submit your paid setup request anytime.`} />
+                        <SectionHeading title="Your 3-day free trial is active" description={`Trial access${subscription?.end_date ? ` until ${formatStableDate(subscription.end_date)}` : ""}. You can use ORVA now and contact ORVA Admin (+91 92813 07982) anytime to activate your paid plan.`} />
                         <div className="mt-4 flex flex-wrap gap-3">
                             <Link href="/dashboard/upload-inventory" className="btn-primary"><Upload className="h-4 w-4" />Use ORVA now</Link>
                             <Link href="/pricing" className="btn-secondary">View pricing</Link>

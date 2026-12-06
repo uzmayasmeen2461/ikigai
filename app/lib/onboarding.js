@@ -192,8 +192,21 @@ export async function evaluateClientAccess(
     }
 
     // 2. Check existing free-trial subscription (never auto-renew an expired trial).
+    // Always anchor strictly on the user's registration timestamp so every trial is strictly 3 days from registration.
+    let registrationDate = userCreatedAt ? new Date(userCreatedAt) : null;
+    if (!registrationDate || !Number.isFinite(registrationDate.getTime())) {
+        const authUser = await supabase.auth.admin?.getUserById(clientId).catch(() => null);
+        const createdAt = authUser?.data?.user?.created_at;
+        registrationDate = createdAt ? new Date(createdAt) : null;
+    }
+
     const existingTrial = subscriptions.find((sub) => isTrialSubscriptionRow(sub));
     if (existingTrial) {
+        const anchorMs = registrationDate && Number.isFinite(registrationDate.getTime())
+            ? registrationDate.getTime()
+            : new Date(existingTrial.created_at || Date.now()).getTime();
+        const registeredAtIso = new Date(anchorMs).toISOString();
+
         if (existingTrial.status !== "active") {
             return {
                 accessGranted: false,
@@ -202,19 +215,22 @@ export async function evaluateClientAccess(
                 trialExpired: true,
                 daysRemaining: 0,
                 hoursRemaining: 0,
-                trialEndsAt: existingTrial.end_date || existingTrial.created_at,
-                planName: existingTrial.packages?.name || "ORVA 3-Day Free Trial",
+                registeredAt: registeredAtIso,
+                trialEndsAt: new Date(anchorMs + FREE_TRIAL_MS).toISOString(),
+                planName: "ORVA 3-Day Free Trial",
                 subscription: existingTrial,
             };
         }
 
-        const spanDays = daysBetweenDateStrings(existingTrial.start_date, existingTrial.end_date);
-        const createdMs = new Date(existingTrial.created_at || Date.now()).getTime();
+        // Strict 3-day (72-hour) window from the day/time the user registered.
+        // Only allow a longer window if an admin explicitly modified/extended the trial row after creation.
+        const createdRowMs = new Date(existingTrial.created_at || anchorMs).getTime();
+        const updatedRowMs = existingTrial.updated_at ? new Date(existingTrial.updated_at).getTime() : createdRowMs;
+        const adminExtended = Number.isFinite(updatedRowMs) && (updatedRowMs - createdRowMs) > 5 * 60 * 1000;
         const endDayMs = endOfIstDayMs(existingTrial.end_date);
-        // If an admin extended the trial beyond the standard 3-day span, honor end_date;
-        // otherwise use exact 72 hours from creation (or end_date if shorter).
-        let trialEndsAtMs = createdMs + FREE_TRIAL_MS;
-        if (endDayMs && spanDays > FREE_TRIAL_DAYS) {
+
+        let trialEndsAtMs = anchorMs + FREE_TRIAL_MS;
+        if (adminExtended && endDayMs && endDayMs > trialEndsAtMs) {
             trialEndsAtMs = endDayMs;
         } else if (endDayMs && endDayMs < trialEndsAtMs) {
             trialEndsAtMs = endDayMs;
@@ -234,8 +250,9 @@ export async function evaluateClientAccess(
                 trialExpired: true,
                 daysRemaining: 0,
                 hoursRemaining: 0,
+                registeredAt: registeredAtIso,
                 trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-                planName: existingTrial.packages?.name || "ORVA 3-Day Free Trial",
+                planName: "ORVA 3-Day Free Trial",
                 subscription: { ...existingTrial, status: "expired" },
             };
         }
@@ -248,8 +265,9 @@ export async function evaluateClientAccess(
             trialExpired: false,
             daysRemaining,
             hoursRemaining,
+            registeredAt: registeredAtIso,
             trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-            planName: existingTrial.packages?.name || "ORVA 3-Day Free Trial",
+            planName: "ORVA 3-Day Free Trial",
             subscription: existingTrial,
         };
     }
@@ -263,22 +281,18 @@ export async function evaluateClientAccess(
             trialExpired: true,
             daysRemaining: 0,
             hoursRemaining: 0,
+            registeredAt: registrationDate ? registrationDate.toISOString() : null,
             trialEndsAt: subscriptions[0].end_date || null,
             planName: subscriptions[0].packages?.name || "ORVA Subscription",
             subscription: subscriptions[0],
         };
     }
 
-    // 4. First-time business owner joiner: provision a one-time 3-day free trial.
-    let anchorDate = userCreatedAt ? new Date(userCreatedAt) : null;
-    if (!anchorDate || !Number.isFinite(anchorDate.getTime())) {
-        const authUser = await supabase.auth.admin?.getUserById(clientId).catch(() => null);
-        const createdAt = authUser?.data?.user?.created_at;
-        anchorDate = createdAt ? new Date(createdAt) : new Date();
-    }
-    if (!Number.isFinite(anchorDate.getTime())) {
-        anchorDate = new Date();
-    }
+    // 4. First-time business owner joiner: provision a strict one-time 3-day free trial from registration.
+    const anchorDate = registrationDate && Number.isFinite(registrationDate.getTime())
+        ? registrationDate
+        : new Date();
+    const registeredAtIso = anchorDate.toISOString();
 
     const trialEndsAtMs = anchorDate.getTime() + FREE_TRIAL_MS;
     const alreadyExpired = Date.now() >= trialEndsAtMs;
@@ -292,6 +306,7 @@ export async function evaluateClientAccess(
             trialExpired: alreadyExpired,
             daysRemaining,
             hoursRemaining,
+            registeredAt: registeredAtIso,
             trialEndsAt: new Date(trialEndsAtMs).toISOString(),
             planName: "ORVA 3-Day Free Trial",
             subscription: null,
@@ -338,8 +353,9 @@ export async function evaluateClientAccess(
         trialExpired: alreadyExpired,
         daysRemaining: alreadyExpired ? 0 : daysRemaining,
         hoursRemaining: alreadyExpired ? 0 : hoursRemaining,
+        registeredAt: registeredAtIso,
         trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-        planName: data?.packages?.name || "ORVA 3-Day Free Trial",
+        planName: "ORVA 3-Day Free Trial",
         subscription: data || null,
     };
 }

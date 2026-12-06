@@ -89,11 +89,7 @@ export function AddInventoryChoice() {
                     />
                     <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                         <div>
-                            <div className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-light)] px-3 py-1 text-xs font-bold text-[var(--accent)]">
-                                <Sparkles className="h-3.5 w-3.5" />
-                                Fast Mobile Flow
-                            </div>
-                            <h2 className="mt-2.5 text-xl font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-2xl">
+                            <h2 className="text-xl font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-2xl">
                                 What would you like to do right now?
                             </h2>
                         </div>

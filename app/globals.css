@@ -1617,3 +1617,149 @@ body:hover .orva-cursor-glow {
     box-shadow: 0 24px 80px rgba(15, 25, 35, 0.28);
   }
 }
+
+/* ORVA Viral Reel Studio Live Preview Animations */
+@keyframes orva-sketch-rise {
+  0%, 10% {
+    clip-path: inset(100% 0 0 0);
+  }
+  72%, 94% {
+    clip-path: inset(0% 0 0 0);
+  }
+  100% {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+
+@keyframes orva-sketch-wave {
+  0%, 10% {
+    top: 100%;
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.95;
+  }
+  70% {
+    top: 2%;
+    opacity: 0.9;
+  }
+  76%, 100% {
+    top: 0%;
+    opacity: 0;
+  }
+}
+
+@keyframes orva-studio-float {
+  0%, 100% {
+    transform: translateY(5px) scale(0.99);
+  }
+  50% {
+    transform: translateY(-9px) scale(1.02);
+  }
+}
+
+@keyframes orva-studio-shadow {
+  0%, 100% {
+    transform: scaleX(1.06);
+    opacity: 0.34;
+  }
+  50% {
+    transform: scaleX(0.84);
+    opacity: 0.18;
+  }
+}
+
+@keyframes orva-glass-reveal {
+  0%, 8% {
+    clip-path: inset(0 100% 0 0);
+  }
+  70%, 92% {
+    clip-path: inset(0 0% 0 0);
+  }
+  100% {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes orva-glass-beam {
+  0%, 8% {
+    left: -30%;
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.95;
+  }
+  70% {
+    left: 112%;
+    opacity: 0.9;
+  }
+  76%, 100% {
+    left: 120%;
+    opacity: 0;
+  }
+}
+
+@keyframes orva-beat-pop {
+  0%, 100% {
+    transform: scale(1);
+  }
+  14% {
+    transform: scale(1.075);
+  }
+  30% {
+    transform: scale(0.99);
+  }
+  50% {
+    transform: scale(1.055);
+  }
+  68% {
+    transform: scale(1);
+  }
+}
+
+@keyframes orva-beat-ring {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+.orva-preview-sketch-fill {
+  animation: orva-sketch-rise 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.orva-preview-sketch-wave {
+  animation: orva-sketch-wave 3.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.orva-preview-studio-float {
+  animation: orva-studio-float 3.2s ease-in-out infinite;
+}
+
+.orva-preview-studio-shadow {
+  animation: orva-studio-shadow 3.2s ease-in-out infinite;
+}
+
+.orva-preview-glass-reveal {
+  animation: orva-glass-reveal 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.orva-preview-glass-beam {
+  animation: orva-glass-beam 3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.orva-preview-beat-pop {
+  animation: orva-beat-pop 1.35s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+
+.orva-preview-beat-ring {
+  animation: orva-beat-ring 1.35s ease-out infinite;
+}

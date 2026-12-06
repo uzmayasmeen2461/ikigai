@@ -14,6 +14,7 @@ import {
     Film,
     FileSpreadsheet,
     ImageIcon,
+    Layers,
     Loader2,
     Package,
     Pencil,
@@ -22,6 +23,7 @@ import {
     Send,
     Settings,
     ShoppingBag,
+    Smartphone,
     Sparkles,
     Trash2,
     X,
@@ -341,9 +343,48 @@ export function MvpDashboard() {
                                 <Link href="/dashboard/onboarding" className="btn-primary mt-4 inline-flex">Complete onboarding</Link>
                             </section>
                         ) : null}
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{stats.map((stat) => <StatCard key={stat.label} {...stat} />)}</section>
+                        {/* Amazon / BigBasket App-Style Mobile Quick Launcher */}
+                        <section className="space-y-3 md:hidden">
+                            <div className="grid grid-cols-3 gap-2.5">
+                                {[
+                                    { label: "Add Photos", href: "/dashboard/upload-inventory", icon: CloudUpload, bg: "bg-blue-600" },
+                                    { label: "Reel Studio", href: selectedProduct ? `/dashboard/reel-studio?productId=${selectedProduct.id}` : "/dashboard/reel-studio", icon: Film, bg: "bg-rose-600" },
+                                    { label: "Carousel", href: "/dashboard/carousel-studio", icon: Layers, bg: "bg-indigo-600" },
+                                    { label: "Story", href: "/dashboard/story-studio", icon: Smartphone, bg: "bg-fuchsia-600" },
+                                    { label: "Calendar", href: "/dashboard?view=growth-autopilot", icon: CalendarDays, bg: "bg-emerald-600" },
+                                    { label: "Quick Post", href: "/dashboard/create-post", icon: Send, bg: "bg-sky-600" },
+                                ].map((tile) => {
+                                    const Icon = tile.icon;
+                                    return (
+                                        <Link
+                                            key={tile.label}
+                                            href={tile.href}
+                                            className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--white)] px-2 py-3.5 text-center shadow-sm transition active:scale-95"
+                                        >
+                                            <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${tile.bg} text-white shadow-md`}>
+                                                <Icon className="h-5 w-5" />
+                                            </span>
+                                            <span className="text-xs font-extrabold text-[var(--ink)]">{tile.label}</span>
+                                        </Link>
+                                    );
+                                })}
+                            </div>
 
-                        <section className="dashboard-panel p-5">
+                            <div className="grid grid-cols-2 gap-2">
+                                <Link href="/dashboard/products" className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--white)] px-3.5 py-2.5 shadow-xs">
+                                    <span className="text-xs font-bold text-[var(--mid)]">Products</span>
+                                    <span className="text-base font-black text-[var(--ink)]">{products.length}</span>
+                                </Link>
+                                <Link href="/dashboard/connections" className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--white)] px-3.5 py-2.5 shadow-xs">
+                                    <span className="text-xs font-bold text-[var(--mid)]">Connected</span>
+                                    <span className="text-base font-black text-emerald-600">{connectedChannels}</span>
+                                </Link>
+                            </div>
+                        </section>
+
+                        <section className="hidden gap-4 md:grid md:grid-cols-2 xl:grid-cols-4">{stats.map((stat) => <StatCard key={stat.label} {...stat} />)}</section>
+
+                        <section className="dashboard-panel hidden p-5 md:block">
                             <div className="mb-5 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
                                 <div>
                                     <h2 className="text-xl font-bold">Next best step</h2>
@@ -369,7 +410,7 @@ export function MvpDashboard() {
                             </div>
                         </section>
 
-                        <section className="grid gap-3 md:grid-cols-3">
+                        <section className="hidden gap-3 md:grid md:grid-cols-3">
                             {[
                                 { title: "Marketing ideas", detail: "Best products to promote and simple offers.", action: "Open plan", href: "/dashboard?view=growth-assistant", icon: Sparkles, visual: "content" },
                                 { title: "Weekly calendar", detail: "Prepare posts and reminders ahead of time.", action: "Plan week", href: "/dashboard?view=growth-autopilot", icon: CalendarDays, visual: "calendar" },

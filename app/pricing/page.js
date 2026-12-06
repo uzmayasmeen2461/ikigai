@@ -14,18 +14,18 @@ const plans = [
     {
         name: "Free Trial",
         price: 0,
-        period: "7 days",
+        period: "3 days",
         badge: "Start free",
-        description: "For businesses that want to try ORVA with real inventory, previews, and basic publishing before paying.",
+        description: "Try ORVA with your real products, previews, and social studios for a strict 3-day window from registration.",
         icon: Package,
         features: [
-            "7 days free access",
+            "3 days free access from registration",
             "Upload inventory or product photos",
             "Create product workspace",
             "Preview catalog and social posts",
-            "Basic AI captions",
+            "Contact Admin (+91 92813 07982) after trial",
         ],
-        cta: "Start Free Trial",
+        cta: "Start 3-Day Free Trial",
         featured: false,
     },
     {
@@ -152,25 +152,16 @@ export default function PricingPage() {
             <section className="hero-section px-6 py-16 md:px-10 md:py-20">
                 <div className="hero-grid-bg" />
                 <div className="relative mx-auto max-w-5xl">
-                    <div className="hero-pill">
-                        <div className="hero-pulse" />
+                    <p className="mb-3 text-xs font-extrabold uppercase tracking-[0.2em] text-[#7BA7F0]">
                         Pricing
-                    </div>
+                    </p>
                     <h1 className="hero-h1 max-w-4xl md:text-6xl">
                         Simple pricing for<br />
                         <span>digital product selling.</span>
                     </h1>
                     <p className="hero-sub max-w-2xl">
-                        Start with a 7-day free trial. After that, ORVA pricing is confirmed manually based on setup, catalog management, and automation needs.
+                        Start with a strict 3-day free trial from registration. After your 3-day trial, contact ORVA Admin at +91 92813 07982 to confirm your setup, catalog management, or automation plan.
                     </p>
-                    <div className="mt-8 flex flex-wrap gap-3">
-                        {["No forced Meta API dependency", "Review before publishing", "Photos-to-inventory support", "Built for small businesses"].map((item) => (
-                            <span key={item} className="badge badge-blue bg-white/10 text-[#7BA7F0]">
-                                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                                {item}
-                            </span>
-                        ))}
-                    </div>
                 </div>
             </section>
 

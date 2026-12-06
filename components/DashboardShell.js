@@ -259,24 +259,24 @@ export function DashboardShell({
 
             <div className="lg:pl-60">
                 <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[color:var(--glass)] backdrop-blur-2xl">
-                    <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-                        <div className="flex min-w-0 items-center gap-3">
+                    <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-3.5 py-2.5 sm:px-6 sm:py-3.5 lg:px-8">
+                        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                             <button
                                 type="button"
                                 onClick={() => setMenuOpen(true)}
-                                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--white)] text-[var(--ink)] shadow-sm transition hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-95 lg:hidden"
+                                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--white)] text-[var(--ink)] shadow-sm transition hover:border-[var(--accent)] hover:text-[var(--accent)] active:scale-95 lg:hidden"
                                 aria-label="Open sidebar"
                             >
                                 <Menu className="h-5 w-5" />
                             </button>
                             <div className="min-w-0">
-                                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)]">
+                                <p className="hidden text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--accent)] sm:block">
                                     {eyebrow}
                                 </p>
-                                <h1 className="mt-0.5 truncate text-xl font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-2xl">
+                                <h1 className="truncate text-base font-extrabold tracking-[-0.02em] text-[var(--ink)] sm:mt-0.5 sm:text-2xl">
                                     {title}
                                 </h1>
-                                {description ? <p className="mt-0.5 max-w-2xl text-xs leading-5 text-[var(--mid)] sm:text-sm">{description}</p> : null}
+                                {description ? <p className="mt-0.5 hidden max-w-2xl text-xs leading-5 text-[var(--mid)] sm:block sm:text-sm">{description}</p> : null}
                             </div>
                         </div>
 
@@ -309,19 +309,19 @@ export function DashboardShell({
                     </div>
                 </header>
 
-                <main className="mx-auto max-w-[1500px] px-4 pb-36 pt-5 sm:px-6 lg:px-8 lg:pb-16 lg:pt-7">
+                <main className="mx-auto max-w-[1500px] px-3 pb-28 pt-3 sm:px-6 sm:pt-5 lg:px-8 lg:pb-16 lg:pt-7">
                     {role === "client" && trialInfo?.isTrial && !trialInfo?.trialExpired ? (
-                        <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-blue-200/80 bg-[linear-gradient(135deg,var(--accent-light),var(--white))] px-4 py-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-                            <div className="flex items-center gap-3">
-                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-white shadow-sm">
+                        <section className="mb-3.5 flex items-center justify-between gap-2.5 rounded-2xl border border-blue-200/80 bg-[linear-gradient(135deg,var(--accent-light),var(--white))] px-3.5 py-2.5 shadow-sm sm:mb-5 sm:px-4 sm:py-3.5">
+                            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] text-white shadow-sm sm:h-9 sm:w-9">
                                     <Clock3 className="h-4 w-4" />
                                 </span>
-                                <div className="text-xs sm:text-sm">
-                                    <p className="font-bold text-[var(--ink)]">
-                                        3-Day Free Trial Active · {trialInfo.daysRemaining}d {trialInfo.hoursRemaining || 0}h left
+                                <div className="min-w-0 text-xs sm:text-sm">
+                                    <p className="truncate font-bold text-[var(--ink)]">
+                                        3-Day Free Trial · {trialInfo.daysRemaining}d {trialInfo.hoursRemaining || 0}h left
                                     </p>
-                                    <p className="text-[var(--mid)]">
-                                        Test uploads, AI inventory, Reels, Carousels &amp; Stories. Contact ORVA Admin after your trial to activate.
+                                    <p className="hidden text-[var(--mid)] sm:block">
+                                        Strict 3-day access from registration. Contact ORVA Admin at {trialInfo?.adminContact?.phone || "+91 92813 07982"} to activate.
                                     </p>
                                 </div>
                             </div>
@@ -329,7 +329,7 @@ export function DashboardShell({
                                 href={trialInfo?.adminContact?.whatsappUrl || "https://wa.me/919281307982"}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="btn-secondary btn-sm shrink-0 rounded-full"
+                                className="btn-secondary btn-sm shrink-0 rounded-full px-3 text-xs"
                             >
                                 Contact Admin
                             </a>
@@ -338,7 +338,7 @@ export function DashboardShell({
 
                     {children}
                     {notifications.length > 0 ? (
-                        <section className="mt-8 rounded-2xl border border-[rgba(27,79,216,0.18)] bg-[var(--accent-light)] p-5 shadow-sm">
+                        <section className="mt-6 hidden rounded-2xl border border-[rgba(27,79,216,0.18)] bg-[var(--accent-light)] p-5 shadow-sm sm:block">
                             <div className="mb-3 flex items-center gap-2 text-sm font-bold text-[var(--accent)]">
                                 <Bell className="h-4 w-4" />
                                 Recent updates
@@ -354,13 +354,15 @@ export function DashboardShell({
                         </section>
                     ) : null}
 
-                    <footer className="mt-10 rounded-2xl bg-[#0f1923] px-5 py-4 text-white shadow-lg">
+                    <footer className="mt-10 hidden rounded-2xl bg-[#0f1923] px-5 py-4 text-white shadow-lg sm:block">
                         <FooterCreditBar />
                     </footer>
                 </main>
             </div>
 
-            <LiquidQuickDock role={role} />
+            <div className="hidden lg:block">
+                <LiquidQuickDock role={role} />
+            </div>
 
             <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[calc(env(safe-area-inset-bottom)+0.65rem)] lg:hidden">
                 <nav

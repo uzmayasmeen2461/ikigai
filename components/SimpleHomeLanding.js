@@ -94,8 +94,6 @@ const steps = [
 ];
 
 function FlowVisual({ step, index }) {
-    const Icon = step.icon;
-
     return (
         <div className="relative overflow-hidden rounded-2xl border border-[rgba(216,226,234,0.9)] bg-white shadow-[0_18px_45px_rgba(15,25,35,0.08)]">
             <div className="relative aspect-square overflow-hidden bg-[var(--accent-light)]">
@@ -106,15 +104,9 @@ function FlowVisual({ step, index }) {
                     sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 280px"
                     className="object-cover transition duration-500 group-hover:scale-105"
                 />
-                <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,25,35,0)_55%,rgba(15,25,35,0.3))]" />
+                <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,25,35,0)_55%,rgba(15,25,35,0.22))]" />
             </div>
-
-            <div className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-xl bg-white text-sm font-black text-[var(--accent)] shadow-[0_10px_24px_rgba(15,25,35,0.16)]">
-                {index + 1}
-            </div>
-            <div className="absolute bottom-3 right-3 flex h-10 w-10 items-center justify-center rounded-xl bg-white/90 text-[var(--accent)] shadow-[0_12px_30px_rgba(15,25,35,0.14)] backdrop-blur">
-                <Icon className="h-5 w-5" />
-            </div>
+            <span className="sr-only">Step {index + 1}</span>
         </div>
     );
 }
@@ -134,10 +126,9 @@ export function SimpleHomeLanding() {
                 />
                 <div className="relative mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-[1fr_0.84fr]">
                     <div className="animate-fade-up">
-                        <div className="hero-pill">
-                            <div className="hero-pulse" />
+                        <p className="mb-4 text-xs font-extrabold uppercase tracking-[0.2em] text-[#7BA7F0]">
                             For local shops, boutiques, kitchens, and catalog sellers
-                        </div>
+                        </p>
                         <h1 className="hero-h1 max-w-4xl md:text-6xl">
                             Upload photos from your phone.<br />
                             <span className="bg-gradient-to-r from-[#7ba7f0] via-[#93c5fd] to-[#5eead4] bg-clip-text text-transparent">
@@ -200,26 +191,11 @@ export function SimpleHomeLanding() {
                                         sizes="(max-width: 640px) 50vw, 300px"
                                         className="h-full min-h-[280px] w-full object-cover transition duration-500 group-hover:scale-105"
                                     />
-                                    <div className="absolute left-3 top-3 rounded-full border border-white/50 bg-white/90 px-3 py-1.5 text-xs font-extrabold text-[var(--accent)] shadow-lg backdrop-blur-md">
-                                        AI ready
-                                    </div>
                                     <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 to-transparent px-4 pb-4 pt-16">
                                         <p className="text-lg font-bold leading-tight text-white">Photos become ready-to-export posts</p>
                                         <p className="mt-1 text-xs leading-5 text-white/75">Upload on mobile, review AI inventory, export to Instagram &amp; Facebook.</p>
                                     </div>
                                 </div>
-                            </div>
-                            <div className="mt-3 grid grid-cols-3 gap-2">
-                                {[
-                                    ["Upload", FileSpreadsheet],
-                                    ["AI Draft", Sparkles],
-                                    ["Export", Send],
-                                ].map(([label, Icon]) => (
-                                    <div key={label} className="flex items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.08] px-3 py-2 text-xs font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]">
-                                        <Icon className="h-3.5 w-3.5 text-sky-300" />
-                                        {label}
-                                    </div>
-                                ))}
                             </div>
                         </div>
                     </div>
@@ -297,12 +273,12 @@ export function SimpleHomeLanding() {
                         <p className="section-tag">Start simple</p>
                         <h2 className="mt-2 text-4xl font-bold text-[var(--ink)]">Built for businesses that sell products, with or without a spreadsheet.</h2>
                         <p className="mt-3 text-sm font-light leading-6 text-[var(--mid)]">ORVA is not a complicated ERP. It is a practical workspace for shops that need product catalogs, social posts, and stock updates to stay consistent online. If you only have photos and prices, ORVA can help create the inventory first.</p>
-                        <div className="mt-7 flex flex-wrap gap-3">
+                        <div className="mt-7 grid gap-2 sm:grid-cols-2">
                             {trust.map((item) => (
-                                <span key={item} className="badge badge-blue">
-                                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                                <p key={item} className="flex items-center gap-2 text-sm font-semibold text-[var(--ink3)]">
+                                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--accent)]" />
                                     {item}
-                                </span>
+                                </p>
                             ))}
                         </div>
                     </div>

@@ -16,7 +16,9 @@ import {
     Loader2,
     Maximize2,
     Minimize2,
+    Music,
     Send,
+    SlidersHorizontal,
     Sparkles,
     Trash2,
     Upload,
@@ -27,6 +29,7 @@ import { getAuthToken } from "../../app/lib/supabase";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage } from "../DashboardUI";
+import { MusicPicker } from "./MusicPicker";
 import { ScheduleOnCalendarBox } from "./ScheduleOnCalendarBox";
 
 const carouselTemplates = [
@@ -357,6 +360,136 @@ function buildDefaultCaption(slides = []) {
     ].join("\n");
 }
 
+async function renderMusicalCarouselVideoBlob(slideUrls = [], musicUrl = "", ratio = aspectRatios[0], onProgress = () => {}) {
+    if (typeof window === "undefined" || typeof window.MediaRecorder === "undefined") {
+        throw new Error("Video rendering is not supported in this browser.");
+    }
+    const loadedImgs = [];
+    for (const src of slideUrls) {
+        try {
+            loadedImgs.push(await loadImage(src));
+        } catch {
+            // skip unreadable slide
+        }
+    }
+    if (!loadedImgs.length) throw new Error("No slides available for musical carousel.");
+
+    const W = ratio.id === "square" ? 720 : 720;
+    const H = ratio.id === "square" ? 720 : 900;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable.");
+
+    const secondsPerSlide = 2.2;
+    const totalSeconds = Math.max(4.5, Math.min(20, loadedImgs.length * secondsPerSlide));
+    const totalMs = totalSeconds * 1000;
+
+    const canvasStream = canvas.captureStream(30);
+    let audioCtx = null;
+    let audioSource = null;
+    const tracks = [...canvasStream.getVideoTracks()];
+
+    if (musicUrl) {
+        try {
+            const res = await fetch(musicUrl);
+            if (res.ok) {
+                const buf = await res.arrayBuffer();
+                const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContextCtor();
+                const decoded = await audioCtx.decodeAudioData(buf);
+                const dest = audioCtx.createMediaStreamDestination();
+                audioSource = audioCtx.createBufferSource();
+                audioSource.buffer = decoded;
+                audioSource.loop = true;
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.85, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.85, audioCtx.currentTime + Math.max(0.5, totalSeconds - 1.0));
+                gain.gain.linearRampToValueAtTime(0.01, audioCtx.currentTime + totalSeconds);
+                audioSource.connect(gain);
+                gain.connect(dest);
+                tracks.push(...dest.stream.getAudioTracks());
+            }
+        } catch {
+            // Continue silently if audio decode fails
+        }
+    }
+
+    const combined = new MediaStream(tracks);
+    const mimeCandidates = [
+        "video/mp4;codecs=avc1,mp4a.40.2",
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+        "video/webm",
+    ];
+    const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "";
+    const recorder = mimeType
+        ? new MediaRecorder(combined, { mimeType, videoBitsPerSecond: 2_800_000 })
+        : new MediaRecorder(combined);
+
+    const chunks = [];
+    recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    const donePromise = new Promise((resolve, reject) => {
+        recorder.onstop = () => {
+            if (audioSource) {
+                try { audioSource.stop(); } catch { /* noop */ }
+            }
+            if (audioCtx) {
+                audioCtx.close().catch(() => null);
+            }
+            resolve(new Blob(chunks, { type: mimeType || "video/webm" }));
+        };
+        recorder.onerror = (err) => reject(err?.error || new Error("Recording failed."));
+    });
+
+    const startTime = performance.now();
+    recorder.start(250);
+    if (audioSource) audioSource.start();
+
+    await new Promise((resolve) => {
+        const tick = (now) => {
+            const elapsed = now - startTime;
+            const p = Math.min(1, elapsed / totalMs);
+            onProgress(Math.round(p * 100));
+
+            const slideFloat = (elapsed / 1000) / secondsPerSlide;
+            const currentIdx = Math.min(loadedImgs.length - 1, Math.floor(slideFloat));
+            const nextIdx = Math.min(loadedImgs.length - 1, currentIdx + 1);
+            const localFrac = slideFloat - currentIdx;
+
+            ctx.fillStyle = "#0f172a";
+            ctx.fillRect(0, 0, W, H);
+
+            // Smooth slide-left transition during the last 0.35s of each slide
+            const transStart = 0.82;
+            if (localFrac > transStart && nextIdx !== currentIdx) {
+                const t = (localFrac - transStart) / (1 - transStart);
+                const eased = t * t * (3 - 2 * t);
+                const offset = eased * W;
+                ctx.drawImage(loadedImgs[currentIdx], -offset, 0, W, H);
+                ctx.drawImage(loadedImgs[nextIdx], W - offset, 0, W, H);
+            } else {
+                ctx.drawImage(loadedImgs[currentIdx], 0, 0, W, H);
+            }
+
+            if (elapsed < totalMs) {
+                requestAnimationFrame(tick);
+            } else {
+                resolve();
+            }
+        };
+        requestAnimationFrame(tick);
+    });
+
+    recorder.stop();
+    return donePromise;
+}
+
 export function CarouselStudioPage() {
     const [step, setStep] = useState(1);
     const [products, setProducts] = useState([]);
@@ -364,7 +497,7 @@ export function CarouselStudioPage() {
     const [loading, setLoading] = useState(true);
     const [slides, setSlides] = useState([]);
 
-    // Step 2 brand template & framing controls
+    // Step 2 brand template, music & framing controls
     const [templateId, setTemplateId] = useState("studio-gallery");
     const [ratioId, setRatioId] = useState("portrait");
     const [fitMode, setFitMode] = useState("fit"); // "fit" (uncropped default!) | "fill"
@@ -372,10 +505,15 @@ export function CarouselStudioPage() {
     const [showPrice, setShowPrice] = useState(true);
     const [badgeText, setBadgeText] = useState("New Arrival");
     const [caption, setCaption] = useState("");
+    const [musicUrl, setMusicUrl] = useState("");
+    const [musicName, setMusicName] = useState("");
+    const [showMoreOptions, setShowMoreOptions] = useState(false);
     const [previewIndex, setPreviewIndex] = useState(0);
 
     // Step 3 export & publish
     const [preparedSlides, setPreparedSlides] = useState([]);
+    const [musicalVideoUrl, setMusicalVideoUrl] = useState("");
+    const [renderProgress, setRenderProgress] = useState(0);
     const [preparing, setPreparing] = useState(false);
     const [publishing, setPublishing] = useState("");
     const [results, setResults] = useState(null);
@@ -476,6 +614,8 @@ export function CarouselStudioPage() {
 
     const goToStep3 = async () => {
         setPreparing(true);
+        setRenderProgress(0);
+        setMusicalVideoUrl("");
         setMessage({ type: "", text: "" });
         try {
             const rendered = [];
@@ -492,6 +632,33 @@ export function CarouselStudioPage() {
                 rendered.push(url);
             }
             setPreparedSlides(rendered);
+
+            // When music is selected, render a smooth Musical Carousel Video with mixed audio & upload!
+            if (musicUrl) {
+                try {
+                    const blob = await renderMusicalCarouselVideoBlob(rendered, musicUrl, activeRatio, setRenderProgress);
+                    const token = await getAuthToken();
+                    const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+                    const formData = new FormData();
+                    formData.append("file", new File([blob], `orva-carousel-music.${ext}`, { type: blob.type || "video/webm" }));
+                    formData.append("label", "musical-carousel");
+                    const upRes = await fetch("/api/reels/upload-video", {
+                        method: "POST",
+                        headers: { Authorization: `Bearer ${token}` },
+                        body: formData,
+                    });
+                    const upData = await upRes.json().catch(() => ({}));
+                    if (upRes.ok && upData.url) {
+                        setMusicalVideoUrl(upData.url);
+                    } else {
+                        setMusicalVideoUrl(URL.createObjectURL(blob));
+                        setMessage({ type: "warning", text: upData.error || "Video preview ready — you can also publish as static photo slides." });
+                    }
+                } catch {
+                    setMessage({ type: "warning", text: "Could not render audio video in this browser — your HD photo slides are ready to publish!" });
+                }
+            }
+
             setResults(null);
             setStep(3);
         } catch {
@@ -499,6 +666,53 @@ export function CarouselStudioPage() {
             setStep(3);
         } finally {
             setPreparing(false);
+        }
+    };
+
+    const publishMusicalCarousel = async (channels) => {
+        if (!musicalVideoUrl || !musicalVideoUrl.startsWith("http")) {
+            setMessage({ type: "error", text: "Musical video is still uploading or local only. Try publishing static slides instead." });
+            return;
+        }
+        setPublishing(`music:${channels.join(",")}`);
+        setMessage({ type: "", text: "" });
+        const nextResults = {};
+        try {
+            const token = await getAuthToken();
+            for (const ch of channels) {
+                const endpoint = ch === "facebook"
+                    ? "/api/facebook/reels/test-publish"
+                    : "/api/instagram/reels/test-publish";
+                try {
+                    const res = await fetch(endpoint, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                        body: JSON.stringify({
+                            videoUrl: musicalVideoUrl,
+                            caption: caption.trim(),
+                            title: slides[0]?.title || "ORVA Carousel",
+                            productId: slides[0]?.productId || null,
+                        }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    nextResults[ch] = {
+                        ok: res.ok && (data.ok !== false),
+                        message: res.ok && (data.ok !== false)
+                            ? `Published musical carousel with "${musicName || "music"}"!`
+                            : (data.error || `Could not publish to ${ch}.`),
+                    };
+                } catch {
+                    nextResults[ch] = { ok: false, message: `Network error publishing to ${ch}.` };
+                }
+            }
+            setResults(nextResults);
+            const allOk = channels.every((c) => nextResults[c]?.ok);
+            setMessage({
+                type: allOk ? "success" : "warning",
+                text: allOk ? "Musical carousel published live!" : "Check channel status below.",
+            });
+        } finally {
+            setPublishing("");
         }
     };
 
@@ -553,17 +767,17 @@ export function CarouselStudioPage() {
             <DashboardShell
                 role="client"
                 eyebrow="Carousel Studio"
-                title="Create Brand-Ready Carousels"
-                description="Pick 2 to 10 products, choose a studio template that keeps your full product uncropped, and export straight to Instagram & Facebook."
+                title="Carousel Studio"
+                description="Pick 2–10 products, choose a style & music, and publish straight to Instagram & Facebook."
             >
-                <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
+                <FeedbackMessage type={message.type} className="mb-3 sm:mb-5">{message.text}</FeedbackMessage>
 
-                {/* 3-Step Visual Stepper */}
-                <div className="mb-6 grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-2 shadow-sm backdrop-blur-xl sm:gap-3">
+                {/* Compact 3-Step Pill Bar */}
+                <div className="mb-3.5 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-1.5 shadow-sm backdrop-blur-xl sm:mb-6 sm:gap-3 sm:p-2">
                     {[
-                        { num: 1, label: "Choose Photos" },
-                        { num: 2, label: "Template & Frame" },
-                        { num: 3, label: "Publish IG & FB" },
+                        { num: 1, label: "Pick Photos" },
+                        { num: 2, label: "Style & Music" },
+                        { num: 3, label: "Publish" },
                     ].map((item) => {
                         const active = step === item.num;
                         const completed = step > item.num;
@@ -576,7 +790,7 @@ export function CarouselStudioPage() {
                                     if (item.num === 2 && slides.length >= 2) goToStep2();
                                     if (item.num === 3 && slides.length >= 2) goToStep3();
                                 }}
-                                className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:text-sm ${
+                                className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition sm:gap-2 sm:py-3 sm:text-sm ${
                                     active
                                         ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25"
                                         : completed
@@ -584,8 +798,8 @@ export function CarouselStudioPage() {
                                             : "text-[var(--mid)] hover:bg-[var(--surface)]"
                                 }`}
                             >
-                                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-black ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
-                                    {completed ? <Check className="h-3.5 w-3.5" /> : item.num}
+                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black sm:h-6 sm:w-6 sm:text-xs ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
+                                    {completed ? <Check className="h-3 w-3" /> : item.num}
                                 </span>
                                 <span className="truncate">{item.label}</span>
                             </button>
@@ -593,44 +807,44 @@ export function CarouselStudioPage() {
                     })}
                 </div>
 
-                {/* STEP 1: Select Products or Upload Photos */}
+                {/* STEP 1: Tap-and-Go Product Picker (Amazon / BigBasket Grid) */}
                 {step === 1 ? (
-                    <section className="dashboard-panel p-5 sm:p-6">
-                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <section className="dashboard-panel p-3.5 sm:p-6">
+                        <div className="flex items-center justify-between gap-2">
                             <div>
-                                <h2 className="text-xl font-bold text-[var(--ink)]">Step 1: Tap 2 to 10 products or photos</h2>
-                                <p className="mt-1 text-sm text-[var(--mid)]">
-                                    Tap any uploaded product below, or add photos directly from your phone gallery.
+                                <h2 className="text-base font-extrabold text-[var(--ink)] sm:text-xl">Tap 2–10 products</h2>
+                                <p className="hidden text-sm text-[var(--mid)] sm:mt-0.5 sm:block">
+                                    Tap any uploaded product below, or upload from your phone gallery.
                                 </p>
                             </div>
-                            <label className="btn-secondary cursor-pointer rounded-full">
-                                <Upload className="h-4 w-4" />
-                                Upload Photos
+                            <label className="btn-secondary btn-sm cursor-pointer rounded-full">
+                                <Upload className="h-3.5 w-3.5" />
+                                Upload
                                 <input type="file" accept="image/*" multiple className="sr-only" onChange={handleUploadPhotos} />
                             </label>
                         </div>
 
                         {loading ? (
-                            <div className="flex items-center gap-2 py-12 text-sm text-[var(--mid)]">
+                            <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
                                 <Loader2 className="h-4 w-4 animate-spin" />
-                                Loading your uploaded products...
+                                Loading products...
                             </div>
                         ) : !products.length && !slides.length ? (
                             <EmptyState
                                 icon={ImagePlus}
                                 title="No product photos yet"
-                                description="Upload product photos first, or tap Upload Photos above to pick images right from your phone."
+                                description="Tap Upload above to pick photos from your phone."
                                 action={
-                                    <div className="mt-5 flex flex-wrap justify-center gap-3">
+                                    <div className="mt-4 flex justify-center">
                                         <Link href="/dashboard/upload-inventory/photos" className="btn-liquid">
-                                            Upload Product Photos
+                                            Upload Products
                                         </Link>
                                     </div>
                                 }
-                                className="mt-5"
+                                className="mt-4"
                             />
                         ) : (
-                            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+                            <div className="mt-3.5 grid grid-cols-3 gap-2 sm:mt-5 sm:grid-cols-3 sm:gap-3 md:grid-cols-4 lg:grid-cols-5">
                                 {products.map((product) => {
                                     const selectedIndex = slides.findIndex((s) => s.productId === product.id);
                                     const isSelected = selectedIndex >= 0;
@@ -640,21 +854,21 @@ export function CarouselStudioPage() {
                                             key={product.id}
                                             type="button"
                                             onClick={() => toggleProduct(product)}
-                                            className={`group relative cursor-pointer overflow-hidden rounded-2xl border-2 p-2 text-left transition-all duration-200 ${
+                                            className={`group relative cursor-pointer overflow-hidden rounded-2xl border-2 p-1.5 text-left transition-all duration-150 active:scale-95 sm:p-2 ${
                                                 isSelected
-                                                    ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-lg shadow-blue-600/15"
+                                                    ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-md shadow-blue-600/15"
                                                     : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
                                             }`}
                                         >
-                                            <div className="relative aspect-square overflow-hidden rounded-xl bg-[var(--surface)] p-1">
+                                            <div className="relative aspect-square overflow-hidden rounded-xl bg-[var(--surface)] p-0.5 sm:p-1">
                                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                <img src={img} alt={productName(product)} className="h-full w-full rounded-lg object-contain transition duration-300 group-hover:scale-105" />
-                                                <span className={`absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full text-xs font-black shadow ${isSelected ? "bg-[var(--accent)] text-white" : "bg-white/90 text-slate-700"}`}>
+                                                <img src={img} alt={productName(product)} className="h-full w-full rounded-lg object-contain" />
+                                                <span className={`absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-black shadow sm:h-7 sm:w-7 sm:text-xs ${isSelected ? "bg-[var(--accent)] text-white" : "bg-white/95 text-slate-700"}`}>
                                                     {isSelected ? selectedIndex + 1 : "+"}
                                                 </span>
                                             </div>
-                                            <p className="mt-2 truncate text-xs font-bold text-[var(--ink)]">{productName(product)}</p>
-                                            <p className="text-xs font-semibold text-[var(--accent)]">{formatINR(product.price || 0)}</p>
+                                            <p className="mt-1.5 truncate text-[11px] font-bold text-[var(--ink)] sm:text-xs">{productName(product)}</p>
+                                            <p className="text-[11px] font-extrabold text-[var(--accent)] sm:text-xs">{formatINR(product.price || 0)}</p>
                                         </button>
                                     );
                                 })}
@@ -662,331 +876,186 @@ export function CarouselStudioPage() {
                         )}
 
                         {slides.length > 0 ? (
-                            <div className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <p className="text-sm font-bold text-[var(--ink)]">
-                                        Selected Slides ({slides.length}/10)
-                                    </p>
-                                    <span className="text-xs text-[var(--mid)]">
-                                        {slides.length < 2 ? "Pick at least 1 more image" : "Ready for Step 2"}
-                                    </span>
-                                </div>
-                                <div className="mt-3 flex gap-3 overflow-x-auto pb-2">
-                                    {slides.map((slide, idx) => (
-                                        <div key={slide.id} className="w-28 shrink-0 rounded-xl border border-[var(--border)] bg-[var(--white)] p-1.5">
-                                            <div className="relative aspect-square overflow-hidden rounded-lg bg-[var(--surface)]">
+                            <div className="sticky bottom-[5.25rem] z-20 mt-4 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-3 shadow-xl backdrop-blur-xl sm:static sm:mt-6 sm:border-[var(--border)] sm:bg-[var(--surface)] sm:p-4 sm:shadow-none">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 overflow-x-auto">
+                                        {slides.map((slide, idx) => (
+                                            <div key={slide.id} className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--white)] sm:h-14 sm:w-14">
                                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                                 <img src={slide.imageUrl} alt={slide.title} className="h-full w-full object-contain" />
-                                                <span className="absolute left-1.5 top-1.5 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold text-white">
-                                                    {idx + 1}
-                                                </span>
-                                            </div>
-                                            <div className="mt-1.5 flex items-center justify-between gap-1">
-                                                <button type="button" onClick={() => moveSlide(idx, -1)} disabled={idx === 0} className="rounded p-1 text-[var(--mid)] hover:bg-[var(--surface)] disabled:opacity-30" aria-label="Move left">
-                                                    <ChevronLeft className="h-3.5 w-3.5" />
-                                                </button>
-                                                <button type="button" onClick={() => moveSlide(idx, 1)} disabled={idx === slides.length - 1} className="rounded p-1 text-[var(--mid)] hover:bg-[var(--surface)] disabled:opacity-30" aria-label="Move right">
-                                                    <ChevronRight className="h-3.5 w-3.5" />
-                                                </button>
-                                                <button type="button" onClick={() => setSlides((c) => c.filter((s) => s.id !== slide.id))} className="rounded p-1 text-[var(--danger)] hover:bg-[var(--danger-bg)]" aria-label="Remove slide">
-                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                <span className="absolute left-0.5 top-0.5 rounded bg-slate-950/80 px-1 text-[9px] font-bold text-white">{idx + 1}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSlides((c) => c.filter((s) => s.id !== slide.id))}
+                                                    className="absolute bottom-0 right-0 rounded-tl bg-red-600/90 px-1 text-[9px] font-bold text-white"
+                                                    aria-label="Remove slide"
+                                                >
+                                                    ×
                                                 </button>
                                             </div>
-                                        </div>
-                                    ))}
-                                </div>
-                                <div className="mt-4 flex justify-end">
-                                    <button type="button" disabled={slides.length < 2} onClick={goToStep2} className="btn-liquid w-full sm:w-auto">
-                                        Next: Choose Brand Template
+                                        ))}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        disabled={slides.length < 2}
+                                        onClick={goToStep2}
+                                        className="btn-liquid shrink-0 px-4 py-2.5 text-xs sm:px-5 sm:py-3 sm:text-sm"
+                                    >
+                                        {slides.length < 2 ? "Pick 1 more" : `Next (${slides.length})`}
                                         <ArrowRight className="h-4 w-4" />
                                     </button>
+                                </div>
+
+                                {/* Desktop Reorder Bar */}
+                                <div className="mt-3 hidden items-center gap-2 overflow-x-auto sm:flex">
+                                    {slides.map((slide, idx) => (
+                                        <div key={`ord-${slide.id}`} className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--white)] px-2 py-1 text-[11px] font-bold text-[var(--mid)]">
+                                            <span>#{idx + 1}</span>
+                                            <button type="button" onClick={() => moveSlide(idx, -1)} disabled={idx === 0} className="disabled:opacity-30" aria-label="Move left">
+                                                <ChevronLeft className="h-3.5 w-3.5" />
+                                            </button>
+                                            <button type="button" onClick={() => moveSlide(idx, 1)} disabled={idx === slides.length - 1} className="disabled:opacity-30" aria-label="Move right">
+                                                <ChevronRight className="h-3.5 w-3.5" />
+                                            </button>
+                                            <button type="button" onClick={() => setSlides((c) => c.filter((s) => s.id !== slide.id))} className="text-[var(--danger)]" aria-label="Remove">
+                                                <Trash2 className="h-3 w-3" />
+                                            </button>
+                                        </div>
+                                    ))}
                                 </div>
                             </div>
                         ) : null}
                     </section>
                 ) : null}
 
-                {/* STEP 2: Brand Style Templates, Uncropped Framing & Live Preview */}
+                {/* STEP 2: Preview FIRST on Mobile + 1-Tap Style & Music Dropdown */}
                 {step === 2 ? (
-                    <div className="grid gap-6 lg:grid-cols-[1fr_390px]">
-                        <section className="dashboard-panel p-5 sm:p-6">
-                            <h2 className="text-xl font-bold text-[var(--ink)]">Step 2: Pick a Brand Style Template</h2>
-                            <p className="mt-1 text-sm text-[var(--mid)]">
-                                By default, ORVA frames your <strong>entire product without zooming or cutting edges</strong>. Pick any brand look below.
-                            </p>
-
-                            {/* 6 Brand Style Templates */}
-                            <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                                {carouselTemplates.map((tpl) => {
-                                    const selected = tpl.id === templateId;
-                                    return (
-                                        <button
-                                            key={tpl.id}
-                                            type="button"
-                                            onClick={() => setTemplateId(tpl.id)}
-                                            className={`cursor-pointer rounded-2xl border-2 p-3.5 text-left transition-all duration-200 ${
-                                                selected
-                                                    ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-md shadow-blue-600/10"
-                                                    : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
-                                            }`}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <span className="h-7 w-12 rounded-lg border border-black/10 shadow-inner" style={{ background: tpl.swatch }} />
-                                                <span className="dashboard-badge badge-blue text-[10px]">{tpl.tag}</span>
-                                            </div>
-                                            <p className="mt-2.5 text-sm font-bold text-[var(--ink)]">{tpl.name}</p>
-                                            <p className="mt-0.5 text-xs leading-5 text-[var(--mid)]">{tpl.desc}</p>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            {/* Framing, Aspect Ratio & Zoom Controls */}
-                            <div className="mt-5 grid gap-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-2">
-                                <div>
-                                    <label className="field-label">Image Framing</label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => { setFitMode("fit"); setZoom(100); }}
-                                            className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
-                                                fitMode === "fit"
-                                                    ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
-                                                    : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
-                                            }`}
-                                        >
-                                            <Minimize2 className="h-3.5 w-3.5" />
-                                            Fit Full (No Crop)
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => { setFitMode("fill"); setZoom(100); }}
-                                            className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
-                                                fitMode === "fill"
-                                                    ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
-                                                    : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
-                                            }`}
-                                        >
-                                            <Maximize2 className="h-3.5 w-3.5" />
-                                            Fill Frame
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <label className="field-label">Carousel Format</label>
-                                    <div className="grid grid-cols-2 gap-2">
-                                        {aspectRatios.map((ratio) => (
-                                            <button
-                                                key={ratio.id}
-                                                type="button"
-                                                onClick={() => setRatioId(ratio.id)}
-                                                className={`cursor-pointer rounded-xl border px-3 py-2 text-left transition ${
-                                                    ratioId === ratio.id
-                                                        ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
-                                                        : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
-                                                }`}
-                                            >
-                                                <span className="block text-xs font-bold">{ratio.label}</span>
-                                                <span className={`block text-[10px] ${ratioId === ratio.id ? "text-white/80" : "text-[var(--mid)]"}`}>{ratio.hint}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-
-                                <div className="sm:col-span-2">
-                                    <div className="flex items-center justify-between">
-                                        <label className="field-label mb-0">Fine Zoom Adjustment</label>
-                                        <span className="text-xs font-bold text-[var(--accent)]">{zoom}%</span>
-                                    </div>
-                                    <input
-                                        type="range"
-                                        min="80"
-                                        max="130"
-                                        step="2"
-                                        value={zoom}
-                                        onChange={(e) => setZoom(Number(e.target.value))}
-                                        className="mt-2 w-full accent-blue-600"
-                                    />
-                                </div>
-                            </div>
-
-                            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                                <div>
-                                    <label className="field-label">Top Brand / Offer Tag (Optional)</label>
-                                    <input
-                                        className="form-field"
-                                        value={badgeText}
-                                        onChange={(e) => setBadgeText(e.target.value)}
-                                        placeholder="e.g. New Arrival, Festive Edit"
-                                    />
-                                </div>
-                                <div className="flex items-end">
-                                    <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-sm font-semibold text-[var(--ink)]">
-                                        <input
-                                            type="checkbox"
-                                            className="h-4 w-4 accent-blue-700"
-                                            checked={showPrice}
-                                            onChange={(e) => setShowPrice(e.target.checked)}
-                                        />
-                                        Show product name &amp; price
-                                    </label>
-                                </div>
-                            </div>
-
-                            <div className="mt-5">
-                                <div className="mb-1.5 flex items-center justify-between">
-                                    <label className="field-label mb-0">Instagram &amp; Facebook Caption</label>
-                                    <button
-                                        type="button"
-                                        onClick={() => setCaption(buildDefaultCaption(slides))}
-                                        className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline"
-                                    >
-                                        <Sparkles className="h-3.5 w-3.5" />
-                                        Auto-fill from products
-                                    </button>
-                                </div>
-                                <textarea
-                                    rows={4}
-                                    className="form-field"
-                                    value={caption}
-                                    onChange={(e) => setCaption(e.target.value)}
-                                    placeholder="Write your carousel caption..."
-                                />
-                            </div>
-
-                            <div className="mt-6 flex flex-wrap justify-between gap-3">
-                                <button type="button" onClick={() => setStep(1)} className="btn-secondary rounded-full">
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Back
-                                </button>
-                                <button type="button" disabled={preparing} onClick={goToStep3} className="btn-liquid">
-                                    {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-                                    {preparing ? "Rendering HD slides..." : "Next: Preview Final Export"}
-                                    <ArrowRight className="h-4 w-4" />
-                                </button>
-                            </div>
-                        </section>
-
-                        {/* Live Brand Template Preview */}
-                        <aside className="dashboard-panel h-fit p-5">
+                    <div className="grid gap-4 lg:grid-cols-[1fr_380px] lg:gap-6">
+                        {/* Live Preview — ALWAYS VISIBLE FIRST ON MOBILE! */}
+                        <aside className="dashboard-panel order-first h-fit p-3.5 sm:p-5 lg:order-last">
                             <div className="flex items-center justify-between">
-                                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">Live Brand Preview</p>
-                                <span className="dashboard-badge badge-gray">{activeRatio.label}</span>
+                                <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--accent)]">Live Demo</p>
+                                <div className="flex items-center gap-1.5">
+                                    {musicUrl ? (
+                                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-light)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent)]">
+                                            <Music className="h-3 w-3" /> {musicName || "Music"}
+                                        </span>
+                                    ) : null}
+                                    <span className="dashboard-badge badge-gray text-[10px]">{activeRatio.label}</span>
+                                </div>
                             </div>
 
-                            <div
-                                className={`relative mt-3 flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border)] shadow-2xl ${activeRatio.cssAspect}`}
-                                style={{
-                                    background: `linear-gradient(145deg, ${activeTemplate.bgGradient[0]}, ${activeTemplate.bgGradient[1]})`,
-                                }}
-                            >
-                                {currentSlide ? (
-                                    <>
-                                        {/* Blurred backdrop layer for Ambient Blur template */}
-                                        {activeTemplate.layout === "blur-backdrop" ? (
-                                            <>
-                                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                <img
-                                                    src={currentSlide.imageUrl}
-                                                    alt=""
-                                                    aria-hidden="true"
-                                                    className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-55 blur-xl"
-                                                />
-                                                <div className="pointer-events-none absolute inset-0 bg-slate-950/35" />
-                                            </>
-                                        ) : null}
+                            <div className="mx-auto mt-2.5 max-w-[245px] sm:max-w-[300px] lg:max-w-none">
+                                <div
+                                    className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border)] shadow-xl ${activeRatio.cssAspect}`}
+                                    style={{
+                                        background: `linear-gradient(145deg, ${activeTemplate.bgGradient[0]}, ${activeTemplate.bgGradient[1]})`,
+                                    }}
+                                >
+                                    {currentSlide ? (
+                                        <>
+                                            {activeTemplate.layout === "blur-backdrop" ? (
+                                                <>
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img
+                                                        src={currentSlide.imageUrl}
+                                                        alt=""
+                                                        aria-hidden="true"
+                                                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-55 blur-xl"
+                                                    />
+                                                    <div className="pointer-events-none absolute inset-0 bg-slate-950/35" />
+                                                </>
+                                            ) : null}
 
-                                        {/* Top Row: Offer Chip + Slide Counter */}
-                                        <div className="relative z-10 flex items-center justify-between px-4 pt-3.5">
-                                            {badgeText.trim() ? (
-                                                <span
-                                                    className="rounded-full px-3 py-1 text-[11px] font-extrabold shadow"
-                                                    style={{ background: activeTemplate.chipBg, color: activeTemplate.chipText }}
+                                            <div className="relative z-10 flex items-center justify-between px-3 pt-2.5 sm:px-4 sm:pt-3.5">
+                                                {badgeText.trim() ? (
+                                                    <span
+                                                        className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold shadow sm:px-3 sm:py-1 sm:text-[11px]"
+                                                        style={{ background: activeTemplate.chipBg, color: activeTemplate.chipText }}
+                                                    >
+                                                        {badgeText.trim()}
+                                                    </span>
+                                                ) : <span />}
+                                                <span className="rounded-full bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur sm:px-2.5 sm:py-1 sm:text-[11px]">
+                                                    {previewIndex + 1} / {slides.length}
+                                                </span>
+                                            </div>
+
+                                            <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-3 py-2 sm:px-4 sm:py-3">
+                                                <div
+                                                    className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-xl border shadow-md sm:rounded-2xl"
+                                                    style={{
+                                                        background: activeTemplate.layout === "blur-backdrop" ? "rgba(255,255,255,0.08)" : activeTemplate.frameBg,
+                                                        borderColor: activeTemplate.frameBorder,
+                                                        padding: fitMode === "fit" ? "6px" : "0px",
+                                                    }}
                                                 >
-                                                    {badgeText.trim()}
-                                                </span>
-                                            ) : <span />}
-                                            <span className="rounded-full bg-slate-950/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur">
-                                                {previewIndex + 1} / {slides.length}
-                                            </span>
-                                        </div>
-
-                                        {/* Center Framed Product Image (Uncropped by default!) */}
-                                        <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-4 py-3">
-                                            <div
-                                                className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border shadow-lg"
-                                                style={{
-                                                    background: activeTemplate.layout === "blur-backdrop" ? "rgba(255,255,255,0.08)" : activeTemplate.frameBg,
-                                                    borderColor: activeTemplate.frameBorder,
-                                                    padding: fitMode === "fit" ? "8px" : "0px",
-                                                }}
-                                            >
-                                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                                <img
-                                                    src={currentSlide.imageUrl}
-                                                    alt={currentSlide.title}
-                                                    style={{ transform: `scale(${previewZoomScale})` }}
-                                                    className={`h-full w-full transition-transform duration-150 ${
-                                                        fitMode === "fill" ? "object-cover" : "object-contain"
-                                                    }`}
-                                                />
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img
+                                                        src={currentSlide.imageUrl}
+                                                        alt={currentSlide.title}
+                                                        style={{ transform: `scale(${previewZoomScale})` }}
+                                                        className={`h-full w-full transition-transform duration-150 ${
+                                                            fitMode === "fill" ? "object-cover" : "object-contain"
+                                                        }`}
+                                                    />
+                                                </div>
                                             </div>
-                                        </div>
 
-                                        {/* Bottom Info Bar */}
-                                        {activeTemplate.layout === "split-footer" ? (
-                                            <div
-                                                className="relative z-10 flex items-end justify-between gap-2 px-4 py-3.5"
-                                                style={{ background: activeTemplate.footerBg }}
-                                            >
-                                                <div className="min-w-0">
-                                                    {showPrice ? (
-                                                        <>
-                                                            <p className="truncate text-sm font-extrabold" style={{ color: activeTemplate.textColor }}>
-                                                                {currentSlide.title}
-                                                            </p>
-                                                            {Number(currentSlide.price || 0) > 0 ? (
-                                                                <p className="text-sm font-extrabold" style={{ color: activeTemplate.accent }}>
-                                                                    {formatINR(currentSlide.price)}
+                                            {activeTemplate.layout === "split-footer" ? (
+                                                <div
+                                                    className="relative z-10 flex items-end justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3.5"
+                                                    style={{ background: activeTemplate.footerBg }}
+                                                >
+                                                    <div className="min-w-0">
+                                                        {showPrice ? (
+                                                            <>
+                                                                <p className="truncate text-xs font-extrabold sm:text-sm" style={{ color: activeTemplate.textColor }}>
+                                                                    {currentSlide.title}
                                                                 </p>
-                                                            ) : null}
-                                                        </>
-                                                    ) : null}
+                                                                {Number(currentSlide.price || 0) > 0 ? (
+                                                                    <p className="text-xs font-extrabold sm:text-sm" style={{ color: activeTemplate.accent }}>
+                                                                        {formatINR(currentSlide.price)}
+                                                                    </p>
+                                                                ) : null}
+                                                            </>
+                                                        ) : null}
+                                                    </div>
+                                                    <span className="shrink-0 text-[10px] font-bold text-white/70">
+                                                        {previewIndex < slides.length - 1 ? "Swipe →" : "DM"}
+                                                    </span>
                                                 </div>
-                                                <span className="shrink-0 text-[11px] font-bold text-white/70">
-                                                    {previewIndex < slides.length - 1 ? "Swipe →" : "DM to Order"}
-                                                </span>
-                                            </div>
-                                        ) : showPrice ? (
-                                            <div className="relative z-10 flex items-end justify-between gap-2 px-4 pb-4 pt-0.5">
-                                                <div className="min-w-0">
-                                                    <p className="truncate text-sm font-extrabold" style={{ color: activeTemplate.textColor }}>
-                                                        {currentSlide.title}
-                                                    </p>
-                                                    {Number(currentSlide.price || 0) > 0 ? (
-                                                        <p className="text-sm font-extrabold" style={{ color: activeTemplate.accent }}>
-                                                            {formatINR(currentSlide.price)}
+                                            ) : showPrice ? (
+                                                <div className="relative z-10 flex items-end justify-between gap-2 px-3 pb-3 pt-0.5 sm:px-4 sm:pb-4">
+                                                    <div className="min-w-0">
+                                                        <p className="truncate text-xs font-extrabold sm:text-sm" style={{ color: activeTemplate.textColor }}>
+                                                            {currentSlide.title}
                                                         </p>
-                                                    ) : null}
+                                                        {Number(currentSlide.price || 0) > 0 ? (
+                                                            <p className="text-xs font-extrabold sm:text-sm" style={{ color: activeTemplate.accent }}>
+                                                                {formatINR(currentSlide.price)}
+                                                            </p>
+                                                        ) : null}
+                                                    </div>
+                                                    <span className="shrink-0 text-[10px] font-bold" style={{ color: activeTemplate.subTextColor }}>
+                                                        {previewIndex < slides.length - 1 ? "Swipe →" : "DM"}
+                                                    </span>
                                                 </div>
-                                                <span className="shrink-0 text-[11px] font-bold" style={{ color: activeTemplate.subTextColor }}>
-                                                    {previewIndex < slides.length - 1 ? "Swipe →" : "DM to Order"}
-                                                </span>
-                                            </div>
-                                        ) : <div className="h-3" />}
-                                    </>
-                                ) : null}
+                                            ) : <div className="h-2.5" />}
+                                        </>
+                                    ) : null}
+                                </div>
                             </div>
 
-                            <div className="mt-4 flex items-center justify-between">
+                            <div className="mt-3 flex items-center justify-between">
                                 <button
                                     type="button"
                                     disabled={previewIndex === 0}
                                     onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
-                                    className="btn-secondary btn-sm rounded-full"
+                                    className="btn-secondary btn-sm rounded-full px-3"
                                 >
-                                    <ChevronLeft className="h-4 w-4" /> Prev
+                                    <ChevronLeft className="h-4 w-4" />
                                 </button>
                                 <div className="flex gap-1.5">
                                     {slides.map((s, idx) => (
@@ -1003,115 +1072,372 @@ export function CarouselStudioPage() {
                                     type="button"
                                     disabled={previewIndex >= slides.length - 1}
                                     onClick={() => setPreviewIndex((i) => Math.min(slides.length - 1, i + 1))}
-                                    className="btn-secondary btn-sm rounded-full"
+                                    className="btn-secondary btn-sm rounded-full px-3"
                                 >
-                                    Next <ChevronRight className="h-4 w-4" />
-                                </button>
-                            </div>
-                        </aside>
-                    </div>
-                ) : null}
-
-                {/* STEP 3: Publish to Instagram & Facebook */}
-                {step === 3 ? (
-                    <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
-                        <aside className="dashboard-panel h-fit p-5">
-                            <p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">
-                                Final Exported Slides ({preparedSlides.length}) · {activeRatio.label}
-                            </p>
-                            <div className={`relative mt-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-lg ${activeRatio.cssAspect}`}>
-                                {preparedSlides[previewIndex] ? (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img src={preparedSlides[previewIndex]} alt={`Final slide ${previewIndex + 1}`} className="h-full w-full object-contain" />
-                                ) : null}
-                            </div>
-                            <div className="mt-3 flex items-center justify-between gap-2">
-                                <button type="button" disabled={previewIndex === 0} onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))} className="btn-secondary btn-sm rounded-full">
-                                    <ChevronLeft className="h-4 w-4" />
-                                </button>
-                                <span className="text-xs font-bold text-[var(--mid)]">Slide {previewIndex + 1} of {preparedSlides.length}</span>
-                                <button type="button" disabled={previewIndex >= preparedSlides.length - 1} onClick={() => setPreviewIndex((i) => Math.min(preparedSlides.length - 1, i + 1))} className="btn-secondary btn-sm rounded-full">
                                     <ChevronRight className="h-4 w-4" />
                                 </button>
                             </div>
-                            <button type="button" onClick={downloadCurrentSlide} className="btn-ghost btn-sm mt-3 w-full rounded-full">
-                                <Download className="h-3.5 w-3.5" />
-                                Download This Slide
-                            </button>
+
+                            {slides.length > 1 && currentSlide ? (
+                                <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--mid)]">
+                                    <span>Slide {previewIndex + 1} of {slides.length}</span>
+                                    <div className="flex items-center gap-1.5">
+                                        <button
+                                            type="button"
+                                            disabled={previewIndex === 0}
+                                            onClick={() => {
+                                                moveSlide(previewIndex, -1);
+                                                setPreviewIndex((i) => Math.max(0, i - 1));
+                                            }}
+                                            className="rounded-lg border border-[var(--border)] bg-[var(--white)] px-2 py-1 text-[11px] font-bold text-[var(--ink)] disabled:opacity-35"
+                                        >
+                                            ← Move
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={previewIndex >= slides.length - 1}
+                                            onClick={() => {
+                                                moveSlide(previewIndex, 1);
+                                                setPreviewIndex((i) => Math.min(slides.length - 1, i + 1));
+                                            }}
+                                            className="rounded-lg border border-[var(--border)] bg-[var(--white)] px-2 py-1 text-[11px] font-bold text-[var(--ink)] disabled:opacity-35"
+                                        >
+                                            Move →
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : null}
                         </aside>
 
-                        <section className="dashboard-panel p-5 sm:p-6">
-                            <h2 className="text-xl font-bold text-[var(--ink)]">Step 3: Export &amp; Publish Carousel</h2>
-                            <p className="mt-1 text-sm text-[var(--mid)]">
-                                Every slide is rendered in crisp HD ({activeRatio.width}×{activeRatio.height}) with your chosen <strong>{activeTemplate.name}</strong> brand template.
+                        {/* Compact Click-and-Go Style + Music Controls */}
+                        <section className="dashboard-panel space-y-4 p-4 sm:p-6">
+                            {/* Horizontal swipeable style chips on mobile, clean grid on desktop */}
+                            <div>
+                                <label className="field-label">Style Template</label>
+                                <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1.5 sm:grid sm:grid-cols-3 sm:gap-2.5 sm:overflow-visible">
+                                    {carouselTemplates.map((tpl) => {
+                                        const selected = tpl.id === templateId;
+                                        return (
+                                            <button
+                                                key={tpl.id}
+                                                type="button"
+                                                onClick={() => setTemplateId(tpl.id)}
+                                                className={`w-32 shrink-0 snap-start cursor-pointer rounded-2xl border-2 p-2.5 text-left transition active:scale-95 sm:w-auto sm:p-3 ${
+                                                    selected
+                                                        ? "border-[var(--accent)] bg-[var(--accent-light)] shadow-sm"
+                                                        : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-1.5">
+                                                    <span className="h-5 w-9 rounded-md border border-black/10" style={{ background: tpl.swatch }} />
+                                                    <span className="truncate text-[10px] font-bold text-[var(--accent)]">{tpl.tag}</span>
+                                                </div>
+                                                <p className="mt-1.5 truncate text-xs font-extrabold text-[var(--ink)] sm:text-sm">{tpl.name}</p>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            {/* Compact 1-Row Music Dropdown for Carousel! */}
+                            <MusicPicker
+                                selectedUrl={musicUrl}
+                                selectedName={musicName}
+                                onChange={({ url, name }) => {
+                                    setMusicUrl(url);
+                                    setMusicName(name);
+                                }}
+                                onFeedback={setMessage}
+                                label="Carousel Music (Optional)"
+                                helper="Pick a track to publish your carousel as a musical slideshow video with audio, or leave silent for swipeable photo slides."
+                            />
+
+                            {/* Mobile Toggle for Extra Customization (always visible on desktop sm+) */}
+                            <button
+                                type="button"
+                                onClick={() => setShowMoreOptions((v) => !v)}
+                                className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-bold text-[var(--ink)] sm:hidden"
+                            >
+                                <span className="flex items-center gap-2">
+                                    <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                    Frame, Ratio, Tag &amp; Caption
+                                </span>
+                                <span className="text-[var(--accent)]">{showMoreOptions ? "Hide" : "Edit"}</span>
+                            </button>
+
+                            <div className={`${showMoreOptions ? "block" : "hidden"} space-y-4 sm:block`}>
+                                <div className="grid gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:grid-cols-2">
+                                    <div>
+                                        <label className="field-label">Framing</label>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => { setFitMode("fit"); setZoom(100); }}
+                                                className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold ${
+                                                    fitMode === "fit"
+                                                        ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                                        : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
+                                                }`}
+                                            >
+                                                <Minimize2 className="h-3.5 w-3.5" /> Fit Full
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => { setFitMode("fill"); setZoom(100); }}
+                                                className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold ${
+                                                    fitMode === "fill"
+                                                        ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                                        : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
+                                                }`}
+                                            >
+                                                <Maximize2 className="h-3.5 w-3.5" /> Fill
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="field-label">Format</label>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            {aspectRatios.map((ratio) => (
+                                                <button
+                                                    key={ratio.id}
+                                                    type="button"
+                                                    onClick={() => setRatioId(ratio.id)}
+                                                    className={`cursor-pointer rounded-xl border px-2.5 py-2 text-xs font-bold ${
+                                                        ratioId === ratio.id
+                                                            ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                                            : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
+                                                    }`}
+                                                >
+                                                    {ratio.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div className="sm:col-span-2">
+                                        <div className="flex items-center justify-between">
+                                            <label className="field-label mb-0">Zoom</label>
+                                            <span className="text-xs font-bold text-[var(--accent)]">{zoom}%</span>
+                                        </div>
+                                        <input
+                                            type="range"
+                                            min="80"
+                                            max="130"
+                                            step="2"
+                                            value={zoom}
+                                            onChange={(e) => setZoom(Number(e.target.value))}
+                                            className="mt-1.5 w-full accent-blue-600"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className="field-label">Top Tag</label>
+                                        <input
+                                            className="form-field py-2 text-sm"
+                                            value={badgeText}
+                                            onChange={(e) => setBadgeText(e.target.value)}
+                                            placeholder="New Arrival"
+                                        />
+                                    </div>
+                                    <div className="flex items-end">
+                                        <label className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs font-bold text-[var(--ink)]">
+                                            <input
+                                                type="checkbox"
+                                                className="h-4 w-4 accent-blue-700"
+                                                checked={showPrice}
+                                                onChange={(e) => setShowPrice(e.target.checked)}
+                                            />
+                                            Show name &amp; price
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <div className="mb-1 flex items-center justify-between">
+                                        <label className="field-label mb-0">Caption</label>
+                                        <button
+                                            type="button"
+                                            onClick={() => setCaption(buildDefaultCaption(slides))}
+                                            className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[var(--accent)]"
+                                        >
+                                            <Sparkles className="h-3.5 w-3.5" /> Auto-fill
+                                        </button>
+                                    </div>
+                                    <textarea
+                                        rows={3}
+                                        className="form-field text-sm"
+                                        value={caption}
+                                        onChange={(e) => setCaption(e.target.value)}
+                                        placeholder="Write caption..."
+                                    />
+                                </div>
+                            </div>
+
+                            {/* Sticky Bottom Action Bar on Mobile */}
+                            <div className="sticky bottom-[5.25rem] z-20 flex items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-2.5 shadow-xl backdrop-blur-xl sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none">
+                                <button type="button" onClick={() => setStep(1)} className="btn-secondary btn-sm rounded-full px-4">
+                                    <ArrowLeft className="h-4 w-4" />
+                                    Back
+                                </button>
+                                <button type="button" disabled={preparing} onClick={goToStep3} className="btn-liquid flex-1 sm:flex-none">
+                                    {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
+                                    {preparing
+                                        ? musicUrl
+                                            ? `Mixing Music ${renderProgress}%`
+                                            : "Preparing..."
+                                        : musicUrl
+                                            ? "Next: Preview & Publish ♪"
+                                            : "Next: Publish"}
+                                    <ArrowRight className="h-4 w-4" />
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                ) : null}
+
+                {/* STEP 3: 1-Tap Publish (With Music or Static Slides) */}
+                {step === 3 ? (
+                    <div className="grid gap-4 lg:grid-cols-[360px_1fr] lg:gap-6">
+                        <aside className="dashboard-panel h-fit p-3.5 sm:p-5">
+                            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-[var(--accent)]">
+                                {musicalVideoUrl ? `Musical Carousel Ready ♪ (${musicName || "Music"})` : `Final Slides (${preparedSlides.length})`}
                             </p>
 
-                            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-bold text-[var(--ink)]">Instagram Business</span>
-                                        <span className={`dashboard-badge ${igConnected ? "badge-green" : "badge-warn"}`}>
-                                            {igConnected ? "Connected" : "Not connected"}
-                                        </span>
+                            <div className="mx-auto mt-2.5 max-w-[260px] sm:max-w-[300px] lg:max-w-none">
+                                {musicalVideoUrl ? (
+                                    <div className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950 shadow-lg ${activeRatio.cssAspect}`}>
+                                        <video src={musicalVideoUrl} controls playsInline className="h-full w-full object-contain" />
                                     </div>
-                                    {!igConnected ? (
-                                        <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
-                                            Connect Instagram →
-                                        </Link>
-                                    ) : null}
-                                </div>
-                                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-bold text-[var(--ink)]">Facebook Page</span>
-                                        <span className={`dashboard-badge ${fbConnected ? "badge-green" : "badge-warn"}`}>
-                                            {fbConnected ? "Connected" : "Not connected"}
-                                        </span>
-                                    </div>
-                                    {!fbConnected ? (
-                                        <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
-                                            Connect Facebook →
-                                        </Link>
-                                    ) : null}
+                                ) : (
+                                    <>
+                                        <div className={`relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-lg ${activeRatio.cssAspect}`}>
+                                            {preparedSlides[previewIndex] ? (
+                                                // eslint-disable-next-line @next/next/no-img-element
+                                                <img src={preparedSlides[previewIndex]} alt={`Final slide ${previewIndex + 1}`} className="h-full w-full object-contain" />
+                                            ) : null}
+                                        </div>
+                                        <div className="mt-2.5 flex items-center justify-between gap-2">
+                                            <button type="button" disabled={previewIndex === 0} onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))} className="btn-secondary btn-sm rounded-full px-3">
+                                                <ChevronLeft className="h-4 w-4" />
+                                            </button>
+                                            <span className="text-xs font-bold text-[var(--mid)]">{previewIndex + 1} / {preparedSlides.length}</span>
+                                            <button type="button" disabled={previewIndex >= preparedSlides.length - 1} onClick={() => setPreviewIndex((i) => Math.min(preparedSlides.length - 1, i + 1))} className="btn-secondary btn-sm rounded-full px-3">
+                                                <ChevronRight className="h-4 w-4" />
+                                            </button>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+
+                            {musicalVideoUrl ? (
+                                <a href={musicalVideoUrl} download="orva-musical-carousel.mp4" className="btn-ghost btn-sm mt-2.5 w-full rounded-full">
+                                    <Download className="h-3.5 w-3.5" /> Download Musical Video
+                                </a>
+                            ) : (
+                                <button type="button" onClick={downloadCurrentSlide} className="btn-ghost btn-sm mt-2.5 w-full rounded-full">
+                                    <Download className="h-3.5 w-3.5" /> Download Slide
+                                </button>
+                            )}
+                        </aside>
+
+                        <section className="dashboard-panel p-4 sm:p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <h2 className="text-lg font-extrabold text-[var(--ink)] sm:text-xl">Publish Now</h2>
+                                <div className="flex gap-1.5">
+                                    <span className={`dashboard-badge ${igConnected ? "badge-green" : "badge-warn"}`}>
+                                        IG {igConnected ? "✓" : "!"}
+                                    </span>
+                                    <span className={`dashboard-badge ${fbConnected ? "badge-green" : "badge-warn"}`}>
+                                        FB {fbConnected ? "✓" : "!"}
+                                    </span>
                                 </div>
                             </div>
 
-                            <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                                <button
-                                    type="button"
-                                    disabled={Boolean(publishing)}
-                                    onClick={() => publishCarousel(["instagram", "facebook"])}
-                                    className="btn-liquid w-full sm:col-span-2"
-                                >
-                                    {publishing === "instagram,facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    Publish Carousel to Instagram &amp; Facebook
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={Boolean(publishing)}
-                                    onClick={() => publishCarousel(["instagram"])}
-                                    className="btn-secondary w-full rounded-full"
-                                >
-                                    {publishing === "instagram" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    Instagram Carousel Only
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={Boolean(publishing)}
-                                    onClick={() => publishCarousel(["facebook"])}
-                                    className="btn-secondary w-full rounded-full"
-                                >
-                                    {publishing === "facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    Facebook Carousel Only
-                                </button>
+                            {!igConnected || !fbConnected ? (
+                                <Link href="/dashboard/connections" className="mt-2 inline-block text-xs font-bold text-[var(--accent)] underline">
+                                    Connect Instagram or Facebook →
+                                </Link>
+                            ) : null}
+
+                            <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                                {musicalVideoUrl ? (
+                                    <>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishMusicalCarousel(["instagram", "facebook"])}
+                                            className="btn-liquid w-full sm:col-span-2"
+                                        >
+                                            {publishing === "music:instagram,facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Music className="h-4 w-4" />}
+                                            Publish Carousel with Music (IG &amp; FB)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishMusicalCarousel(["instagram"])}
+                                            className="btn-secondary w-full rounded-full text-xs sm:text-sm"
+                                        >
+                                            Instagram with Music
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishMusicalCarousel(["facebook"])}
+                                            className="btn-secondary w-full rounded-full text-xs sm:text-sm"
+                                        >
+                                            Facebook with Music
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishCarousel(["instagram", "facebook"])}
+                                            className="btn-ghost w-full rounded-full text-xs sm:col-span-2"
+                                        >
+                                            Or publish as swipeable photo slides (without music)
+                                        </button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishCarousel(["instagram", "facebook"])}
+                                            className="btn-liquid w-full sm:col-span-2"
+                                        >
+                                            {publishing === "instagram,facebook" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                                            Publish Carousel (IG &amp; FB)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishCarousel(["instagram"])}
+                                            className="btn-secondary w-full rounded-full text-xs sm:text-sm"
+                                        >
+                                            Instagram Only
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={Boolean(publishing)}
+                                            onClick={() => publishCarousel(["facebook"])}
+                                            className="btn-secondary w-full rounded-full text-xs sm:text-sm"
+                                        >
+                                            Facebook Only
+                                        </button>
+                                    </>
+                                )}
                             </div>
 
-                            <div className="mt-4">
+                            <div className="mt-3.5">
                                 <ScheduleOnCalendarBox
-                                    format="carousel"
+                                    format={musicalVideoUrl ? "reel" : "carousel"}
                                     title={slides[0]?.title ? `${slides[0].title} (${slides.length} slides)` : `Carousel (${slides.length} slides)`}
                                     caption={caption.trim()}
-                                    mediaUrl={preparedSlides[0] || slides[0]?.imageUrl || ""}
-                                    slideUrls={preparedSlides.length >= 2 ? preparedSlides : slides.map((s) => s.imageUrl)}
+                                    mediaUrl={musicalVideoUrl || preparedSlides[0] || slides[0]?.imageUrl || ""}
+                                    mediaKind={musicalVideoUrl ? "video" : "image"}
+                                    slideUrls={musicalVideoUrl ? [] : (preparedSlides.length >= 2 ? preparedSlides : slides.map((s) => s.imageUrl))}
                                     productId={slides[0]?.productId || null}
                                     productIds={slides.map((s) => s.productId).filter(Boolean)}
                                     igConnected={igConnected}
@@ -1121,33 +1447,29 @@ export function CarouselStudioPage() {
                             </div>
 
                             {results ? (
-                                <div className="mt-5 grid gap-2.5">
+                                <div className="mt-4 grid gap-2">
                                     {Object.entries(results).map(([channel, res]) => (
                                         <div
                                             key={channel}
-                                            className={`flex items-start gap-2.5 rounded-2xl border p-3.5 text-sm ${
+                                            className={`flex items-start gap-2 rounded-2xl border p-3 text-xs sm:text-sm ${
                                                 res.ok
                                                     ? "border-emerald-300 bg-[var(--success-bg)] text-[var(--success)]"
                                                     : "border-red-300 bg-[var(--danger-bg)] text-[var(--danger)]"
                                             }`}
                                         >
                                             {res.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" /> : null}
-                                            <p>
-                                                <strong className="capitalize">{channel}:</strong> {res.message}
-                                            </p>
+                                            <p><strong className="capitalize">{channel}:</strong> {res.message}</p>
                                         </div>
                                     ))}
                                 </div>
                             ) : null}
 
-                            <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
-                                <button type="button" onClick={() => setStep(2)} className="btn-ghost rounded-full">
-                                    <ArrowLeft className="h-4 w-4" />
-                                    Change Template / Framing
+                            <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3.5">
+                                <button type="button" onClick={() => setStep(2)} className="btn-ghost btn-sm rounded-full">
+                                    <ArrowLeft className="h-4 w-4" /> Edit Style / Music
                                 </button>
-                                <button type="button" onClick={copyCaption} className="btn-secondary rounded-full">
-                                    <Copy className="h-4 w-4" />
-                                    Copy Caption
+                                <button type="button" onClick={copyCaption} className="btn-secondary btn-sm rounded-full">
+                                    <Copy className="h-3.5 w-3.5" /> Copy Caption
                                 </button>
                             </div>
                         </section>
