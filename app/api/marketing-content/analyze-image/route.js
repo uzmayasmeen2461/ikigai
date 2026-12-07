@@ -46,19 +46,45 @@ export async function POST(request) {
 
         const body = await request.json().catch(() => ({}));
         const imageUrl = String(body.image_url || "");
+        const mediaKind = body.media_kind === "video" ? "video" : "image";
         const index = Number(body.index || 1);
         const context = sanitizeText(body.context || "");
+        const hasValidImage = imageUrl.startsWith("data:image/");
 
-        if (!imageUrl.startsWith("data:image/")) {
-            return NextResponse.json({ error: "Upload a valid marketing image first." }, { status: 400 });
+        if (!hasValidImage && mediaKind !== "video") {
+            return NextResponse.json({ error: "Upload a valid marketing image or video first." }, { status: 400 });
         }
 
         if (!process.env.OPENAI_API_KEY) {
             return NextResponse.json({
                 configured: false,
                 ...normalizeResult({}, index),
-                warning: "AI image reading is not configured. Add OPENAI_API_KEY to enable image-based marketing captions.",
+                warning: "AI content reading is not configured. Add OPENAI_API_KEY to enable AI-based marketing captions.",
             });
+        }
+
+        const promptText = [
+            "You help ORVA create high-converting social media captions for small businesses.",
+            mediaKind === "video"
+                ? "This is a marketing Video / Reel uploaded by the user. Write a scroll-stopping Reel hook, crisp engaging caption, clear CTA, and relevant Reel hashtags."
+                : "Read the image visually. Do not use the uploaded filename.",
+            hasValidImage && mediaKind === "video"
+                ? "A preview frame from the uploaded video is attached — read what is visible in the video frame to make the caption specific and relevant."
+                : "",
+            context ? `Extra context from user: ${context}.` : "",
+            "Create copy for Instagram/Facebook/WhatsApp marketing campaigns.",
+            "If the visual is an ORVA feature graphic or promo video, explain that feature clearly for business owners.",
+            "If it shows a product, service, offer, event, or brand message, describe that specific thing.",
+            "Do not invent exact discounts, ingredients, claims, brand names, prices, dates, or guarantees unless visible.",
+            "Avoid generic lines like 'your customers are online'. Make the caption specific and compelling.",
+            "Use a confident, simple, sales-friendly tone for Indian local businesses.",
+            "Return only valid JSON in this exact shape:",
+            '{"title":"","caption":"","cta":"","hashtags":""}',
+        ].filter(Boolean).join("\n");
+
+        const contentParts = [{ type: "input_text", text: promptText }];
+        if (hasValidImage) {
+            contentParts.push({ type: "input_image", image_url: imageUrl });
         }
 
         const response = await fetch("https://api.openai.com/v1/responses", {
@@ -72,28 +98,7 @@ export async function POST(request) {
                 input: [
                     {
                         role: "user",
-                        content: [
-                            {
-                                type: "input_text",
-                                text: [
-                                    "You help ORVA create high-converting social media captions for small businesses.",
-                                    "Read the image visually. Do not use the uploaded filename.",
-                                    context ? `Extra context from user: ${context}.` : "",
-                                    "Create copy for Instagram/Facebook/WhatsApp marketing posts.",
-                                    "If the image is an ORVA feature graphic, explain that feature clearly for business owners.",
-                                    "If the image shows a product, service, offer, event, or brand message, describe that specific thing.",
-                                    "Do not invent exact discounts, ingredients, claims, brand names, prices, dates, or guarantees unless visible in the image.",
-                                    "Avoid generic lines like 'your customers are online'. Make the caption specific to what is visible.",
-                                    "Use a confident, simple, sales-friendly tone for Indian local businesses.",
-                                    "Return only valid JSON in this exact shape:",
-                                    '{"title":"","caption":"","cta":"","hashtags":""}',
-                                ].filter(Boolean).join("\n"),
-                            },
-                            {
-                                type: "input_image",
-                                image_url: imageUrl,
-                            },
-                        ],
+                        content: contentParts,
                     },
                 ],
             }),

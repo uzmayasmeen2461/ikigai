@@ -52,7 +52,12 @@ export async function POST(request) {
     try {
         const body = await request.json().catch(() => ({}));
         const quickPost = body.quickPost === true;
-        const posts = Array.isArray(body.posts) ? body.posts.filter((post) => post?.imageUrl && (quickPost || post.caption)) : [];
+        const posts = Array.isArray(body.posts)
+            ? body.posts.filter((post) => {
+                const media = post?.videoUrl || post?.mediaUrl || post?.imageUrl;
+                return Boolean(media) && (quickPost || post.caption);
+            })
+            : [];
         const requestedPlatforms = [...new Set(Array.isArray(body.selectedPlatforms) ? body.selectedPlatforms : [])];
         if (quickPost) {
             const date = posts[0]?.scheduledFor;
@@ -66,7 +71,7 @@ export async function POST(request) {
             if (!access.ok) return NextResponse.json({ error: access.error || "Activate your ORVA plan to publish or schedule posts." }, { status: 403 });
         }
         if (!posts.length) {
-            return NextResponse.json({ error: "Add at least one marketing image with a caption before saving to Growth Autopilot." }, { status: 400 });
+            return NextResponse.json({ error: "Add at least one marketing image, video, or reel with a caption before launching your campaign." }, { status: 400 });
         }
 
         const selectedPlatforms = cleanPlatforms(quickPost ? requestedPlatforms : body.selectedPlatforms, { publishableOnly: true });
@@ -74,6 +79,7 @@ export async function POST(request) {
         const baseScheduledAt = datetimeLocalToIST(posts.find((post) => post.scheduledFor)?.scheduledFor) || nowISTISOString();
         const postsWithSchedule = posts.map((post, index) => ({
             ...post,
+            mediaKind: post.mediaKind === "video" || Boolean(post.videoUrl) ? "video" : "image",
             scheduledFor: datetimeLocalToIST(post.scheduledFor) || addMinutesToISTTimestamp(baseScheduledAt, index * POST_INTERVAL_MINUTES),
         }));
         const scheduledValues = postsWithSchedule.map((post) => post.scheduledFor).filter(Boolean);
@@ -81,11 +87,14 @@ export async function POST(request) {
         const startDate = scheduledValues.length ? dateOnly(scheduledValues[0]) : nowISTISOString().slice(0, 10);
         const endDate = scheduledValues.length ? dateOnly(scheduledValues[scheduledValues.length - 1]) : startDate;
 
+        const videoCount = postsWithSchedule.filter((p) => p.mediaKind === "video").length;
+        const imageCount = postsWithSchedule.length - videoCount;
+
         const { data: campaign, error: campaignError } = await supabase
             .from("campaigns")
             .insert({
                 client_id: user.id,
-                name: String(body.name || "Marketing Image Posts").trim(),
+                name: String(body.name || "Marketing Content Campaign").trim(),
                 campaign_type: "weekly",
                 goal: "brand_awareness",
                 status: hasScheduledPosts ? "active" : "generated",
@@ -98,8 +107,10 @@ export async function POST(request) {
                 settings: {
                     source: quickPost ? "quick_photo_post" : "marketing_content_upload",
                     postCount: postsWithSchedule.length,
+                    imageCount,
+                    videoCount,
                     scheduleIntervalMinutes: POST_INTERVAL_MINUTES,
-                    note: "Standalone marketing images saved from Content Images.",
+                    note: "Marketing content campaign (images, videos & reels) designed in ORVA.",
                 },
             })
             .select("*")
@@ -110,30 +121,66 @@ export async function POST(request) {
             throw campaignError;
         }
 
+        const wantInstagram = selectedPlatforms.some((p) => p.startsWith("instagram"));
+        const wantFacebook = selectedPlatforms.some((p) => p.startsWith("facebook"));
+        const activeChannels = [];
+        if (wantInstagram) activeChannels.push("instagram");
+        if (wantFacebook) activeChannels.push("facebook");
+        if (!activeChannels.length) activeChannels.push("instagram");
+
         const campaignItems = [];
-        for (let index = 0; index < (quickPost ? selectedPlatforms.length : postsWithSchedule.length); index += 1) {
-            const post = postsWithSchedule[quickPost ? 0 : index];
-            const contentType = selectedPlatforms[index % selectedPlatforms.length] || "instagram_post";
-            const publicImageUrl = quickImageUrl || await uploadProductImageIfNeeded(post.imageUrl, {
-                userId: user.id,
-                productId: `marketing-${campaign.id}`,
-                label: post.title || `marketing-post-${index + 1}`,
-            });
-            const scheduledAt = post.scheduledFor;
-            campaignItems.push({
-                campaign_id: campaign.id,
-                client_id: user.id,
-                product_id: null,
-                content_type: contentType,
-                platforms: [platformChannel(contentType)],
-                scheduled_at: scheduledAt,
-                status: scheduledAt ? "scheduled" : "draft",
-                generated_title: post.title || `Marketing Post ${index + 1}`,
-                generated_caption: postCaption(post),
-                generated_hashtags: post.hashtags || "",
-                generated_cta: post.cta || "",
-                media_url: publicImageUrl,
-            });
+        if (quickPost) {
+            for (let index = 0; index < selectedPlatforms.length; index += 1) {
+                const post = postsWithSchedule[0];
+                const contentType = selectedPlatforms[index] || "instagram_post";
+                campaignItems.push({
+                    campaign_id: campaign.id,
+                    client_id: user.id,
+                    product_id: null,
+                    content_type: contentType,
+                    platforms: [platformChannel(contentType)],
+                    scheduled_at: post.scheduledFor,
+                    status: post.scheduledFor ? "scheduled" : "draft",
+                    generated_title: post.title || "Quick Photo Post",
+                    generated_caption: postCaption(post),
+                    generated_hashtags: post.hashtags || "",
+                    generated_cta: post.cta || "",
+                    media_url: quickImageUrl,
+                });
+            }
+        } else {
+            for (let index = 0; index < postsWithSchedule.length; index += 1) {
+                const post = postsWithSchedule[index];
+                const isVideo = post.mediaKind === "video";
+                const publicMediaUrl = isVideo
+                    ? String(post.videoUrl || post.mediaUrl || "").trim()
+                    : await uploadProductImageIfNeeded(post.imageUrl || post.mediaUrl, {
+                        userId: user.id,
+                        productId: `marketing-${campaign.id}`,
+                        label: post.title || `marketing-content-${index + 1}`,
+                    });
+                if (!publicMediaUrl) continue;
+
+                for (const channel of activeChannels) {
+                    const contentType = isVideo
+                        ? (channel === "facebook" ? "facebook_reel" : "instagram_reel")
+                        : (channel === "facebook" ? "facebook_post" : "instagram_post");
+                    campaignItems.push({
+                        campaign_id: campaign.id,
+                        client_id: user.id,
+                        product_id: null,
+                        content_type: contentType,
+                        platforms: [platformChannel(contentType)],
+                        scheduled_at: post.scheduledFor,
+                        status: post.scheduledFor ? "scheduled" : "draft",
+                        generated_title: post.title || `Marketing ${isVideo ? "Reel" : "Post"} ${index + 1}`,
+                        generated_caption: postCaption(post),
+                        generated_hashtags: post.hashtags || "",
+                        generated_cta: post.cta || "",
+                        media_url: publicMediaUrl,
+                    });
+                }
+            }
         }
 
         const { data: items, error: itemsError } = await supabase
@@ -171,9 +218,9 @@ export async function POST(request) {
             failed,
             message: hasScheduledPosts
                 ? published
-                    ? `${published} due marketing post${published === 1 ? "" : "s"} published now. Remaining posts are active in Growth Autopilot.`
-                    : "Marketing images saved to the active campaign queue in Growth Autopilot."
-                : "Marketing images saved as draft posts in Growth Autopilot.",
+                    ? `${published} due marketing item${published === 1 ? "" : "s"} published now. Remaining posts & reels are scheduled on your Weekly Calendar.`
+                    : "Marketing content campaign designed & scheduled on your Weekly Calendar!"
+                : "Marketing content saved as draft items in Growth Autopilot.",
         }, { status: 201 });
     } catch (error) {
         return NextResponse.json({ error: error.message || "Could not save marketing posts to Growth Autopilot." }, { status: 500 });

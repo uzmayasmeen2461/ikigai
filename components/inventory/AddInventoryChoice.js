@@ -65,11 +65,11 @@ export function AddInventoryChoice() {
             primary: true,
         },
         {
-            title: "Upload marketing images",
-            description: "Upload brand, offer, or service images. ORVA helps create captions, hashtags, and CTAs for Instagram and Facebook.",
+            title: "Upload marketing content",
+            description: "Drop images, videos, and reels you already have. ORVA reads each item, writes captions & hashtags, and designs a complete campaign for Instagram and Facebook.",
             href: "/dashboard/upload-inventory/content",
             icon: Megaphone,
-            cta: "Create Content Posts",
+            cta: "Upload Content & Design Campaign",
             visual: "content",
         },
     ];

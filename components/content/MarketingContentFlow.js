@@ -2,7 +2,21 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { CalendarDays, Copy, Download, ImageIcon, Link2, Loader2, Megaphone, Send, Sparkles, Trash2, Upload } from "lucide-react";
+import {
+    CalendarDays,
+    Copy,
+    Download,
+    Film,
+    ImageIcon,
+    Link2,
+    Loader2,
+    Megaphone,
+    Send,
+    Sparkles,
+    Trash2,
+    Upload,
+    Wand2,
+} from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
@@ -10,7 +24,13 @@ import { EmptyState, FeedbackMessage, SectionHeading } from "../DashboardUI";
 import { DateTime12HourISTPicker } from "../client/ScheduleOnCalendarBox";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-const POST_INTERVAL_MINUTES = 30;
+
+const CAMPAIGN_PACES = [
+    { id: "daily", label: "Smart Daily Mix (1/day · 11:00 AM IST)" },
+    { id: "twice_daily", label: "2 per Day (11:00 AM & 6:30 PM IST)" },
+    { id: "every_3h", label: "Every 3 Hours" },
+    { id: "every_30m", label: "Every 30 Minutes" },
+];
 
 function formatISTDateTimeLocal(date = new Date()) {
     const ist = new Date(date.getTime() + IST_OFFSET_MS);
@@ -22,8 +42,30 @@ function formatISTDateTimeLocal(date = new Date()) {
     return `${year}-${month}-${day}T${hour}:${minute}:00.000+05:30`;
 }
 
-function automaticScheduleValue(index = 0, base = new Date()) {
-    return formatISTDateTimeLocal(new Date(base.getTime() + index * POST_INTERVAL_MINUTES * 60000));
+function buildScheduleForPace(index = 0, pace = "daily", base = new Date()) {
+    if (pace === "every_30m") {
+        return formatISTDateTimeLocal(new Date(base.getTime() + (index + 1) * 30 * 60000));
+    }
+    if (pace === "every_3h") {
+        return formatISTDateTimeLocal(new Date(base.getTime() + (index + 1) * 3 * 60 * 60000));
+    }
+    const istNow = new Date(base.getTime() + IST_OFFSET_MS);
+    const baseDayUtc = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate());
+    if (pace === "twice_daily") {
+        const dayOffset = Math.floor(index / 2);
+        const isEvening = index % 2 === 1;
+        const targetIstMs = baseDayUtc + dayOffset * 86400000 + (isEvening ? 18.5 : 11) * 3600000;
+        const targetUtc = new Date(targetIstMs - IST_OFFSET_MS);
+        const safeUtc = targetUtc.getTime() <= base.getTime() + 10 * 60000
+            ? new Date(targetUtc.getTime() + 86400000)
+            : targetUtc;
+        return formatISTDateTimeLocal(safeUtc);
+    }
+    // Default "daily": 1 item per day at 11:00 AM IST (or 5:00 PM IST today if 11 AM passed)
+    const firstSlotIstMs = baseDayUtc + 11 * 3600000;
+    const startDayOffset = (firstSlotIstMs - IST_OFFSET_MS) <= base.getTime() + 15 * 60000 ? 1 : 0;
+    const targetIstMs = baseDayUtc + (index + startDayOffset) * 86400000 + 11 * 3600000;
+    return formatISTDateTimeLocal(new Date(targetIstMs - IST_OFFSET_MS));
 }
 
 function readableSchedule(value = "") {
@@ -37,23 +79,50 @@ function readableSchedule(value = "") {
     return `${day}/${month}/${year}, ${hour}:${String(minute || 0).padStart(2, "0")} ${suffix} IST`;
 }
 
-function withAutomaticSchedules(items = [], existingCount = 0) {
+function interleaveMedia(items = []) {
+    const videos = items.filter((item) => item.mediaKind === "video");
+    const images = items.filter((item) => item.mediaKind !== "video");
+    if (!videos.length || !images.length) return items;
+    const result = [];
+    const maxLen = Math.max(videos.length, images.length);
+    for (let i = 0; i < maxLen; i += 1) {
+        if (videos[i]) result.push(videos[i]);
+        if (images[i]) result.push(images[i]);
+    }
+    return result;
+}
+
+function withCampaignSchedules(items = [], pace = "daily", existingCount = 0) {
     const base = new Date();
     return items.map((item, index) => ({
         ...item,
-        scheduledFor: item.scheduledFor || automaticScheduleValue(existingCount + index, base),
+        scheduledFor: buildScheduleForPace(existingCount + index, pace, base),
     }));
 }
 
-function cleanTitle(fileName = "", index = 1) {
-    const title = fileName
+function isVideoFile(file) {
+    if (!file) return false;
+    if (String(file.type || "").startsWith("video/")) return true;
+    return /\.(mp4|mov|webm|m4v|mkv)$/i.test(String(file.name || ""));
+}
+
+function isImageFile(file) {
+    if (!file) return false;
+    if (String(file.type || "").startsWith("image/")) return true;
+    return /\.(jpg|jpeg|png|webp|heic|heif|gif)$/i.test(String(file.name || ""));
+}
+
+function cleanTitle(fileName = "", index = 1, isVideo = false) {
+    const title = String(fileName || "")
         .replace(/\.[a-z0-9]+$/i, "")
         .replace(/[-_]+/g, " ")
         .replace(/[^a-z0-9 ]/gi, " ")
         .replace(/\s+/g, " ")
         .trim();
 
-    if (!title || title.length > 48) return `Marketing post ${index}`;
+    if (!title || title.length > 48) {
+        return `${isVideo ? "Marketing Reel" : "Marketing Post"} ${String(index).padStart(2, "0")}`;
+    }
     return title.replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
@@ -68,89 +137,175 @@ function inferMarketingAngle(title = "", index = 0) {
     return ["trust", "discovery", "growth", "brand"][index % 4];
 }
 
-function createMarketingCopy(title = "Your Business", index = 0) {
+function createMarketingCopy(title = "Your Business", index = 0, isVideo = false) {
     const angle = inferMarketingAngle(title, index);
+    const medium = isVideo ? "reel" : "post";
     const templates = {
         offer: {
             hook: `${title} is ready to grab attention.`,
-            body: "Turn this offer into a clear, scroll-stopping post that tells customers what is available, why it matters, and how to act now.",
+            body: `Turn this offer into a scroll-stopping ${medium} that tells customers what is available, why it matters, and how to act right now.`,
             cta: "Message us today to claim this offer",
         },
         launch: {
             hook: `New from ${title}.`,
-            body: "Give your audience a fresh reason to notice your business. Share the launch, highlight what makes it useful, and make the next step simple.",
+            body: `Give your audience a fresh reason to notice your business. Share the launch in this ${medium} and make the next step simple.`,
             cta: "DM us to know more",
         },
         service: {
-            hook: `${title} can make your business easier to run.`,
-            body: "Show customers exactly how you help, what problem you solve, and why choosing you saves them time, effort, or confusion.",
-            cta: "Book a quick consultation",
+            hook: `${title} makes everyday life easier.`,
+            body: "Show customers clearly how you help, what problem you solve, and why choosing you saves them time and effort.",
+            cta: "Message us to book now",
         },
         beauty: {
             hook: `${title} deserves a closer look.`,
-            body: "Create a polished beauty post that feels premium, highlights the result customers want, and invites them to ask for details.",
+            body: `Create a polished beauty ${medium} that feels premium, highlights the result customers want, and invites them to ask for details.`,
             cta: "DM us for details and availability",
         },
         fashion: {
             hook: `${title} is made to stand out.`,
-            body: "Turn this look into a stylish social post with a clear product story, confident tone, and a simple message-to-order CTA.",
+            body: `Turn this look into a stylish ${medium} with a clear story, confident tone, and a simple message-to-order CTA.`,
             cta: "Message us to shop this look",
         },
         food: {
             hook: `${title} is the kind of update customers notice.`,
-            body: "Make your menu or food offer easy to discover with a post that feels warm, clear, and ready for customer enquiries.",
+            body: "Make your menu or homemade offer easy to discover with warm, clear copy ready for instant WhatsApp or DM orders.",
             cta: "Message us to order",
         },
         trust: {
             hook: `${title} helps customers trust your brand faster.`,
-            body: "Use this image to show your business clearly, explain the value you provide, and turn casual viewers into serious enquiries.",
+            body: `Use this ${medium} to show your business clearly, explain the value you provide, and turn viewers into real enquiries.`,
             cta: "Message us to get started",
         },
         discovery: {
             hook: `${title} should not stay hidden online.`,
-            body: "A strong post can help more people understand what you offer, remember your brand, and take the next step when they are ready.",
+            body: `A strong ${medium} helps more people discover what you offer, remember your brand, and reach out when they are ready.`,
             cta: "Follow us and send a message",
         },
         growth: {
             hook: `${title} is a smart growth moment.`,
-            body: "Use this post to create interest, build consistency, and guide customers from seeing your content to contacting your business.",
+            body: `Use this ${medium} to boost reach, stay consistent on Instagram & Facebook, and turn views into sales.`,
             cta: "DM us to grow with us",
         },
         brand: {
             hook: `${title} is part of your brand story.`,
-            body: "Make this image work harder with a clear message, a confident promise, and a direct action customers can take today.",
+            body: `Make this ${medium} work harder with a clear hook, a confident promise, and a direct action customers can take today.`,
             cta: "Message us today",
         },
     };
 
     const selected = templates[angle] || templates.brand;
     return {
-        caption: `${selected.hook}\n\n${selected.body}\n\nWith ORVA, your content can stay planned, polished, and ready for Instagram, Facebook, and WhatsApp.`,
+        caption: `${selected.hook}\n\n${selected.body}`,
         cta: selected.cta,
     };
 }
 
-function fileToPost(file, index) {
+function readImageAsDataUrl(file) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = () => {
-            const title = `Marketing Post ${String(index).padStart(2, "0")}`;
-            const copy = createMarketingCopy(title, index);
-            resolve({
-                id: `${Date.now()}-${index}-${file.name}`,
-                fileName: file.name,
-                imageUrl: reader.result,
-                title,
-                caption: copy.caption,
-                cta: copy.cta,
-                hashtags: "#ORVA #LocalBusiness #DigitalGrowth",
-                link: "https://www.orva.digital",
-                scheduledFor: automaticScheduleValue(index - 1),
-            });
-        };
+        reader.onload = () => resolve(String(reader.result || ""));
         reader.onerror = reject;
         reader.readAsDataURL(file);
     });
+}
+
+function extractVideoThumbnail(file) {
+    return new Promise((resolve) => {
+        try {
+            const url = URL.createObjectURL(file);
+            const video = document.createElement("video");
+            video.muted = true;
+            video.playsInline = true;
+            video.preload = "metadata";
+            let settled = false;
+            const finish = (thumb = "") => {
+                if (settled) return;
+                settled = true;
+                URL.revokeObjectURL(url);
+                resolve(thumb);
+            };
+            const timeout = window.setTimeout(() => finish(""), 4500);
+
+            video.onloadeddata = () => {
+                try {
+                    const seekTo = Number.isFinite(video.duration) && video.duration > 1.2 ? 0.8 : 0.1;
+                    video.currentTime = seekTo;
+                } catch {
+                    capture();
+                }
+            };
+            const capture = () => {
+                window.clearTimeout(timeout);
+                try {
+                    const w = Math.min(720, video.videoWidth || 720);
+                    const h = Math.round(w * ((video.videoHeight || 1280) / Math.max(1, video.videoWidth || 720)));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext("2d");
+                    if (ctx) {
+                        ctx.drawImage(video, 0, 0, w, h);
+                        finish(canvas.toDataURL("image/jpeg", 0.78));
+                        return;
+                    }
+                } catch {
+                    // fall back
+                }
+                finish("");
+            };
+            video.onseeked = capture;
+            video.onerror = () => {
+                window.clearTimeout(timeout);
+                finish("");
+            };
+            video.src = url;
+        } catch {
+            resolve("");
+        }
+    });
+}
+
+async function fileToContentItem(file, index, pace = "daily") {
+    const videoMode = isVideoFile(file);
+    const title = cleanTitle(file.name, index, videoMode);
+    const copy = createMarketingCopy(title, index, videoMode);
+    const baseItem = {
+        id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`,
+        fileName: file.name,
+        mediaKind: videoMode ? "video" : "image",
+        title,
+        caption: copy.caption,
+        cta: copy.cta,
+        hashtags: videoMode
+            ? "#ORVA #Reels #LocalBusiness #DigitalGrowth"
+            : "#ORVA #LocalBusiness #DigitalGrowth",
+        link: "https://www.orva.digital",
+        scheduledFor: buildScheduleForPace(index - 1, pace),
+        uploadingVideo: videoMode,
+        uploadError: "",
+    };
+
+    if (videoMode) {
+        const previewUrl = URL.createObjectURL(file);
+        const thumbnailUrl = await extractVideoThumbnail(file);
+        return {
+            ...baseItem,
+            rawFile: file,
+            previewUrl,
+            thumbnailUrl,
+            imageUrl: thumbnailUrl,
+            videoUrl: "",
+        };
+    }
+
+    const dataUrl = await readImageAsDataUrl(file);
+    return {
+        ...baseItem,
+        imageUrl: dataUrl,
+        previewUrl: dataUrl,
+        thumbnailUrl: dataUrl,
+        videoUrl: "",
+    };
 }
 
 function buildPostText(post) {
@@ -169,9 +324,10 @@ function escapeCsv(value = "") {
 }
 
 function downloadCsv(posts) {
-    const headers = ["file_name", "title", "caption", "cta", "hashtags", "link", "scheduled_for"];
+    const headers = ["file_name", "type", "title", "caption", "cta", "hashtags", "link", "scheduled_for"];
     const rows = posts.map((post) => [
         post.fileName,
+        post.mediaKind === "video" ? "Video / Reel" : "Image Post",
         post.title,
         post.caption,
         post.cta,
@@ -183,7 +339,7 @@ function downloadCsv(posts) {
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "orva-marketing-content-plan.csv";
+    link.download = "orva-marketing-campaign-plan.csv";
     link.click();
     URL.revokeObjectURL(url);
 }
@@ -191,14 +347,26 @@ function downloadCsv(posts) {
 export function MarketingContentFlow() {
     const router = useRouter();
     const [posts, setPosts] = useState([]);
+    const [campaignName, setCampaignName] = useState("Marketing Content Campaign");
+    const [campaignPace, setCampaignPace] = useState("daily");
     const [message, setMessage] = useState({ type: "", text: "" });
     const [analyzingIds, setAnalyzingIds] = useState([]);
     const [savingToScheduler, setSavingToScheduler] = useState(false);
     const [schedulerResult, setSchedulerResult] = useState(null);
     const [selectedPlatforms, setSelectedPlatforms] = useState(["instagram_post", "facebook_post"]);
+    const [isDragging, setIsDragging] = useState(false);
 
     const hasPosts = posts.length > 0;
-    const completedPosts = useMemo(() => posts.filter((post) => post.caption.trim() && post.cta.trim()), [posts]);
+    const uploadingAnyVideo = useMemo(() => posts.some((p) => p.uploadingVideo), [posts]);
+    const imageCount = useMemo(() => posts.filter((p) => p.mediaKind !== "video").length, [posts]);
+    const videoCount = useMemo(() => posts.filter((p) => p.mediaKind === "video").length, [posts]);
+    const completedPosts = useMemo(
+        () => posts.filter((post) => {
+            const hasMedia = post.mediaKind === "video" ? Boolean(post.videoUrl) : Boolean(post.imageUrl);
+            return hasMedia && post.caption.trim() && post.cta.trim();
+        }),
+        [posts]
+    );
     const isAnalyzing = (id) => analyzingIds.includes(id);
 
     const getAccessToken = async () => {
@@ -206,7 +374,42 @@ export function MarketingContentFlow() {
         return data.session?.access_token || "";
     };
 
-    const analyzeImage = async (post, index = 0, accessToken = "") => {
+    const uploadVideoAsset = async (item, accessToken = "") => {
+        if (!item.rawFile) return "";
+        try {
+            const token = accessToken || await getAccessToken();
+            const formData = new FormData();
+            formData.append("file", item.rawFile);
+            formData.append("label", item.title || item.fileName || "marketing-reel");
+            const response = await fetch("/api/reels/upload-video", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body: formData,
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.url) {
+                throw new Error(result.error || "Could not upload video file.");
+            }
+            setPosts((current) => current.map((post) => post.id === item.id ? {
+                ...post,
+                videoUrl: result.url,
+                uploadingVideo: false,
+                uploadError: "",
+                rawFile: undefined,
+            } : post));
+            return result.url;
+        } catch (err) {
+            setPosts((current) => current.map((post) => post.id === item.id ? {
+                ...post,
+                uploadingVideo: false,
+                uploadError: err?.message || "Video upload failed.",
+            } : post));
+            setMessage({ type: "error", text: err?.message || `Could not upload ${item.fileName}.` });
+            return "";
+        }
+    };
+
+    const analyzeItem = async (post, index = 0, accessToken = "") => {
         setAnalyzingIds((current) => current.includes(post.id) ? current : [...current, post.id]);
         try {
             const token = accessToken || await getAccessToken();
@@ -217,13 +420,14 @@ export function MarketingContentFlow() {
                     Authorization: `Bearer ${token}`,
                 },
                 body: JSON.stringify({
-                    image_url: post.imageUrl,
+                    image_url: post.thumbnailUrl || post.imageUrl || "",
+                    media_kind: post.mediaKind || "image",
                     index: index + 1,
                     context: post.title,
                 }),
             });
             const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result.error || "Could not read this image.");
+            if (!response.ok) throw new Error(result.error || "Could not read this content item.");
 
             setPosts((current) => current.map((item) => item.id === post.id ? {
                 ...item,
@@ -236,38 +440,95 @@ export function MarketingContentFlow() {
 
             return result;
         } catch (error) {
-            const fallback = createMarketingCopy(post.title, index + 1);
+            const fallback = createMarketingCopy(post.title, index + 1, post.mediaKind === "video");
             setPosts((current) => current.map((item) => item.id === post.id ? {
                 ...item,
                 caption: item.caption || fallback.caption,
                 cta: item.cta || fallback.cta,
             } : item));
-            setMessage({ type: "error", text: error.message || "Could not analyze one marketing image." });
+            setMessage({ type: "warning", text: error.message || "AI fallback caption applied. You can edit any text below." });
             return null;
         } finally {
             setAnalyzingIds((current) => current.filter((id) => id !== post.id));
         }
     };
 
-    const analyzeUploadedImages = async (items) => {
-        setMessage({ type: "info", text: `AI is reading ${items.length} image${items.length === 1 ? "" : "s"} and writing captions.` });
+    const processUploadedBatch = async (items, existingCount) => {
         const token = await getAccessToken();
-        for (let index = 0; index < items.length; index += 1) {
-            await analyzeImage(items[index], posts.length + index, token);
+        const videosToUpload = items.filter((item) => item.mediaKind === "video" && item.rawFile);
+
+        if (videosToUpload.length) {
+            setMessage({
+                type: "info",
+                text: `Uploading ${videosToUpload.length} video${videosToUpload.length === 1 ? "" : "s"} and designing captions for ${items.length} content item${items.length === 1 ? "" : "s"}...`,
+            });
+        } else {
+            setMessage({
+                type: "info",
+                text: `AI is reading ${items.length} marketing item${items.length === 1 ? "" : "s"} and designing your campaign...`,
+            });
         }
-        setMessage({ type: "success", text: `${items.length} marketing image${items.length === 1 ? "" : "s"} analyzed. Review titles and captions before posting.` });
+
+        // Upload videos in parallel while AI reads visual frames sequentially
+        const uploadPromise = Promise.all(videosToUpload.map((item) => uploadVideoAsset(item, token)));
+
+        for (let index = 0; index < items.length; index += 1) {
+            await analyzeItem(items[index], existingCount + index, token);
+        }
+
+        await uploadPromise;
+        setMessage({
+            type: "success",
+            text: `Campaign draft ready for ${items.length} item${items.length === 1 ? "" : "s"}! Review schedules below and click Design & Launch Campaign.`,
+        });
+    };
+
+    const ingestFiles = async (rawFileList) => {
+        const accepted = Array.from(rawFileList || [])
+            .filter((file) => isImageFile(file) || isVideoFile(file))
+            .slice(0, 40);
+        if (!accepted.length) {
+            setMessage({ type: "warning", text: "Please select images (JPG, PNG, WebP) or videos/reels (MP4, MOV, WebM)." });
+            return;
+        }
+
+        const existingCount = posts.length;
+        const nextItems = [];
+        for (let idx = 0; idx < accepted.length; idx += 1) {
+            const item = await fileToContentItem(accepted[idx], existingCount + idx + 1, campaignPace);
+            nextItems.push(item);
+        }
+
+        setPosts((current) => {
+            const combined = [...current, ...nextItems];
+            return combined;
+        });
+
+        queueMicrotask(() => processUploadedBatch(nextItems, existingCount));
     };
 
     const handleFiles = async (event) => {
-        const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith("image/")).slice(0, 40);
-        if (!files.length) return;
-
-        const nextPosts = await Promise.all(files.map((file, index) => fileToPost(file, posts.length + index + 1)));
-        const scheduledPosts = withAutomaticSchedules(nextPosts, posts.length);
-        setPosts((current) => [...current, ...scheduledPosts]);
-        setMessage({ type: "success", text: `${nextPosts.length} marketing image${nextPosts.length === 1 ? "" : "s"} added. AI will read each image now.` });
+        const files = event.target.files;
         event.target.value = "";
-        queueMicrotask(() => analyzeUploadedImages(scheduledPosts));
+        await ingestFiles(files);
+    };
+
+    const handleDrop = async (event) => {
+        event.preventDefault();
+        setIsDragging(false);
+        await ingestFiles(event.dataTransfer?.files);
+    };
+
+    const autoDesignCampaignOrder = (nextPace = campaignPace) => {
+        setCampaignPace(nextPace);
+        setPosts((current) => {
+            const mixed = interleaveMedia(current);
+            return withCampaignSchedules(mixed, nextPace, 0);
+        });
+        setMessage({
+            type: "success",
+            text: "ORVA organized your images, videos & reels into a balanced IST campaign schedule!",
+        });
     };
 
     const updatePost = (id, patch) => {
@@ -276,17 +537,17 @@ export function MarketingContentFlow() {
 
     const removePost = (id) => {
         setPosts((current) => current.filter((item) => item.id !== id));
-        setMessage({ type: "success", text: "Marketing image removed." });
+        setMessage({ type: "success", text: "Marketing item removed." });
     };
 
     const generateCaption = async (post, index = 0) => {
-        const result = await analyzeImage(post, index);
-        if (result) setMessage({ type: "success", text: "AI read the image and generated a stronger caption." });
+        const result = await analyzeItem(post, index);
+        if (result) setMessage({ type: "success", text: "AI refreshed the title, caption & hashtags." });
     };
 
     const copyPost = async (post) => {
         await navigator.clipboard?.writeText(buildPostText(post));
-        setMessage({ type: "success", text: "Post caption copied." });
+        setMessage({ type: "success", text: "Caption copied." });
     };
 
     const togglePlatform = (platform) => {
@@ -300,16 +561,34 @@ export function MarketingContentFlow() {
     };
 
     const saveToScheduler = async () => {
+        if (uploadingAnyVideo) {
+            setMessage({ type: "info", text: "Please wait a few seconds for your videos to finish uploading." });
+            return;
+        }
         if (!completedPosts.length) {
-            setMessage({ type: "error", text: "Add captions and CTAs before saving these images to Growth Autopilot." });
+            setMessage({ type: "error", text: "Upload at least one image, video, or reel with a caption & CTA before launching your campaign." });
             return;
         }
         setSavingToScheduler(true);
         setSchedulerResult(null);
-        setMessage({ type: "info", text: "Saving marketing posts to Growth Autopilot..." });
+        setMessage({ type: "info", text: "Designing & scheduling your marketing content campaign..." });
         try {
             const token = await getAccessToken();
-            const scheduledPosts = withAutomaticSchedules(completedPosts);
+            const payloadPosts = completedPosts.map((post) => ({
+                id: post.id,
+                fileName: post.fileName,
+                mediaKind: post.mediaKind,
+                imageUrl: post.mediaKind === "video" ? "" : post.imageUrl,
+                videoUrl: post.mediaKind === "video" ? post.videoUrl : "",
+                mediaUrl: post.mediaKind === "video" ? post.videoUrl : post.imageUrl,
+                title: post.title,
+                caption: post.caption,
+                cta: post.cta,
+                hashtags: post.hashtags,
+                link: post.link,
+                scheduledFor: post.scheduledFor,
+            }));
+
             const response = await fetch("/api/marketing-content/schedule", {
                 method: "POST",
                 headers: {
@@ -317,18 +596,18 @@ export function MarketingContentFlow() {
                     Authorization: `Bearer ${token}`,
                 },
                 body: JSON.stringify({
-                    posts: scheduledPosts,
+                    posts: payloadPosts,
                     selectedPlatforms,
-                    name: "Marketing Image Posts",
+                    name: campaignName.trim() || "Marketing Content Campaign",
                 }),
             });
             const result = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(result.error || "Could not save posts to Growth Autopilot.");
+            if (!response.ok) throw new Error(result.error || "Could not schedule marketing content campaign.");
             setSchedulerResult(result);
-            setMessage({ type: "success", text: result.message || "Marketing posts saved to Growth Autopilot." });
-            router.push("/dashboard/products");
+            setMessage({ type: "success", text: result.message || "Marketing content campaign scheduled on your Weekly Calendar!" });
+            router.push("/dashboard?view=growth-autopilot");
         } catch (error) {
-            setMessage({ type: "error", text: error.message || "Could not save posts to Growth Autopilot." });
+            setMessage({ type: "error", text: error.message || "Could not schedule marketing content campaign." });
         } finally {
             setSavingToScheduler(false);
         }
@@ -338,174 +617,308 @@ export function MarketingContentFlow() {
         <AuthGate allowedRoles="client">
             <DashboardShell
                 role="client"
-                eyebrow="Content Images"
-                title="Marketing Image Posts"
-                description="For services, brands, creators, and businesses that want to post images without creating inventory."
+                eyebrow="Marketing Content"
+                title="Upload Marketing Content & Design Campaign"
+                description="Drop all the images, videos, and reels you already have. ORVA writes AI captions & hashtags and builds your Instagram & Facebook posting campaign automatically."
             >
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
 
-                <section className="dashboard-panel p-6">
+                <section className="dashboard-panel p-4 sm:p-6">
                     <SectionHeading
-                        title="Upload content images"
-                        description="Use this when the image is for awareness, offers, announcements, services, or website traffic. Product prices are not required here."
+                        title="Dump your marketing content here"
+                        description="Upload photos, promo graphics, videos, and reels together in one go. ORVA detects each format, generates captions, and schedules everything for Instagram & Facebook."
                         action={hasPosts ? (
-                            <button type="button" className="btn-secondary" onClick={() => downloadCsv(posts)}>
+                            <button type="button" className="btn-secondary btn-sm rounded-full" onClick={() => downloadCsv(posts)}>
                                 <Download className="h-4 w-4" />
                                 Download plan
                             </button>
                         ) : null}
                     />
 
-                    <label className="mt-5 flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--accent)] bg-[var(--accent-light)] px-5 py-10 text-center transition hover:-translate-y-0.5 hover:bg-white hover:shadow-xl hover:shadow-[rgba(27,79,216,0.12)]">
-                        <Upload className="h-8 w-8 text-[var(--accent)]" />
-                        <span className="mt-3 text-base font-bold text-[var(--ink)]">Tap to add marketing images</span>
-                        <span className="mt-1 text-sm leading-5 text-[var(--mid)]">Choose from phone gallery or camera. JPG, PNG, WebP, HEIC supported.</span>
-                        <input type="file" accept="image/*,.heic,.heif" multiple className="hidden" onChange={handleFiles} />
+                    <label
+                        onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={handleDrop}
+                        className={`mt-4 flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-8 text-center transition sm:py-10 ${
+                            isDragging
+                                ? "border-[var(--accent)] bg-blue-100/70 scale-[1.01]"
+                                : "border-[var(--accent)] bg-[var(--accent-light)] hover:-translate-y-0.5 hover:bg-white hover:shadow-xl hover:shadow-[rgba(27,79,216,0.12)]"
+                        }`}
+                    >
+                        <div className="flex items-center gap-2 text-[var(--accent)]">
+                            <Upload className="h-7 w-7 sm:h-8 sm:w-8" />
+                            <Film className="h-6 w-6 sm:h-7 sm:w-7" />
+                        </div>
+                        <span className="mt-3 text-base font-extrabold text-[var(--ink)]">
+                            Tap or drop Images, Videos &amp; Reels
+                        </span>
+                        <span className="mt-1 text-xs leading-5 text-[var(--mid)] sm:text-sm">
+                            JPG, PNG, WebP, HEIC images + MP4, MOV, WebM videos &amp; reels (up to 40 files at once).
+                        </span>
+                        <input
+                            type="file"
+                            accept="image/*,.heic,.heif,video/mp4,video/quicktime,video/webm,video/*"
+                            multiple
+                            className="hidden"
+                            onChange={handleFiles}
+                        />
                     </label>
                 </section>
 
-                <section className="dashboard-panel mt-6 p-6">
+                {/* Smart Campaign Designer Bar */}
+                {hasPosts ? (
+                    <section className="dashboard-panel mt-5 p-4 sm:p-5">
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                            <div className="grid flex-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                    <label className="field-label">Campaign Name</label>
+                                    <input
+                                        className="form-field py-2 text-sm font-semibold"
+                                        value={campaignName}
+                                        onChange={(e) => setCampaignName(e.target.value)}
+                                        placeholder="Marketing Content Campaign"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="field-label">Campaign Schedule Pace</label>
+                                    <select
+                                        className="form-field py-2 text-sm font-semibold"
+                                        value={campaignPace}
+                                        onChange={(e) => autoDesignCampaignOrder(e.target.value)}
+                                    >
+                                        {CAMPAIGN_PACES.map((p) => (
+                                            <option key={p.id} value={p.id}>{p.label}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => autoDesignCampaignOrder(campaignPace)}
+                                className="btn-secondary rounded-full text-xs sm:text-sm"
+                            >
+                                <Wand2 className="h-4 w-4 text-[var(--accent)]" />
+                                Auto-Mix Reels &amp; Posts
+                            </button>
+                        </div>
+                        <p className="mt-3 text-xs font-bold text-[var(--mid)]">
+                            Loaded: <span className="text-[var(--ink)]">{imageCount} Image{imageCount === 1 ? "" : "s"}</span> ·{" "}
+                            <span className="text-[var(--accent)]">{videoCount} Video{videoCount === 1 ? "" : "s"} / Reel{videoCount === 1 ? "" : "s"}</span> ·{" "}
+                            Videos automatically publish as Instagram &amp; Facebook Reels.
+                        </p>
+                    </section>
+                ) : null}
+
+                <section className="dashboard-panel mt-5 p-4 sm:p-6">
                     <SectionHeading
-                        title="Prepare captions and CTAs"
-                        description="Review each image, edit the caption, add a website or WhatsApp link, then save posts to Growth Autopilot for scheduling."
+                        title="Review your designed campaign"
+                        description="Edit any title, caption, CTA, or 12-hour IST schedule time below — then launch your campaign to Growth Autopilot."
                     />
 
                     {!hasPosts ? (
                         <EmptyState
-                            title="No marketing images yet"
-                            description="Upload a few images to create captions, CTAs, and a simple posting plan."
+                            icon={Upload}
+                            title="No marketing content uploaded yet"
+                            description="Upload your photos, posters, videos, or reels above — ORVA will write captions and design your full posting campaign."
                         />
                     ) : (
-                        <div className="mt-5 grid gap-5">
-                            {posts.map((post, index) => (
-                                <article key={post.id} className="interactive-tile grid gap-5 rounded-2xl border border-[var(--border)] bg-white p-4 lg:grid-cols-[220px_1fr]">
-                                    <div>
-                                        <div className="aspect-square overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-                                            {post.imageUrl ? (
-                                                <img src={post.imageUrl} alt={post.title} className="h-full w-full object-cover" />
-                                            ) : (
-                                                <div className="flex h-full items-center justify-center text-[var(--muted)]">
-                                                    <ImageIcon className="h-8 w-8" />
-                                                </div>
-                                            )}
-                                        </div>
-                                        <div className="mt-3 flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
-                                            <span>Post {index + 1}</span>
-                                            <button type="button" className="inline-flex items-center gap-1 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 font-bold text-red-600 transition hover:bg-red-100" onClick={() => removePost(post.id)} aria-label={`Delete ${post.title}`}>
-                                                <Trash2 className="h-4 w-4" />
-                                                Delete
-                                            </button>
-                                        </div>
-                                    </div>
+                        <div className="mt-4 grid gap-5">
+                            {posts.map((post, index) => {
+                                const isVideo = post.mediaKind === "video";
+                                return (
+                                    <article key={post.id} className="interactive-tile grid gap-5 rounded-2xl border border-[var(--border)] bg-white p-4 lg:grid-cols-[240px_1fr]">
+                                        <div>
+                                            <div className="relative aspect-[4/5] overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950/5 sm:aspect-square">
+                                                {isVideo ? (
+                                                    <video
+                                                        src={post.videoUrl || post.previewUrl}
+                                                        poster={post.thumbnailUrl || undefined}
+                                                        controls
+                                                        playsInline
+                                                        muted
+                                                        className="h-full w-full bg-slate-950 object-contain"
+                                                    />
+                                                ) : post.imageUrl ? (
+                                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                                    <img src={post.imageUrl} alt={post.title} className="h-full w-full object-contain" />
+                                                ) : (
+                                                    <div className="flex h-full items-center justify-center text-[var(--muted)]">
+                                                        <ImageIcon className="h-8 w-8" />
+                                                    </div>
+                                                )}
+                                                <span
+                                                    className={`pointer-events-none absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-extrabold shadow ${
+                                                        isVideo ? "bg-indigo-600 text-white" : "bg-white/95 text-slate-800"
+                                                    }`}
+                                                >
+                                                    {isVideo ? <Film className="h-3 w-3" /> : <ImageIcon className="h-3 w-3" />}
+                                                    {isVideo ? "Video / Reel" : "Image Post"}
+                                                </span>
+                                            </div>
 
-                                    <div className="grid gap-3">
-                                        <div className="flex flex-wrap items-start justify-between gap-3">
-                                            <div>
-                                                <p className="text-xs font-black uppercase tracking-[0.14em] text-[var(--muted)]">Marketing item</p>
-                                                <p className="mt-1 text-sm font-semibold text-[var(--mid)]">
-                                                    {isAnalyzing(post.id) ? "AI is reading this image and writing a specific caption." : "Review the AI title and caption before posting."}
+                                            {post.uploadingVideo ? (
+                                                <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-[var(--accent)]">
+                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                    Uploading video...
                                                 </p>
+                                            ) : post.uploadError ? (
+                                                <p className="mt-2 text-xs font-bold text-red-600">{post.uploadError}</p>
+                                            ) : isVideo && post.videoUrl ? (
+                                                <p className="mt-2 text-xs font-bold text-emerald-700">Video uploaded &amp; ready for Reels ✓</p>
+                                            ) : null}
+
+                                            <div className="mt-3 flex items-center justify-between gap-2 text-xs text-[var(--muted)]">
+                                                <span className="font-bold">Item #{index + 1}</span>
+                                                <button
+                                                    type="button"
+                                                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-red-100 bg-red-50 px-3 py-1.5 font-bold text-red-600 transition hover:bg-red-100"
+                                                    onClick={() => removePost(post.id)}
+                                                    aria-label={`Delete ${post.title}`}
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                    Delete
+                                                </button>
                                             </div>
-                                            <button type="button" className="btn-secondary border-red-100 text-red-600 hover:bg-red-50" onClick={() => removePost(post.id)}>
-                                                <Trash2 className="h-4 w-4" />
-                                                Delete item
-                                            </button>
                                         </div>
-                                        <input
-                                            className="form-field"
-                                            value={post.title}
-                                            onChange={(event) => updatePost(post.id, { title: event.target.value })}
-                                            placeholder="Post title"
-                                        />
-                                        <textarea
-                                            className="form-field min-h-28"
-                                            value={post.caption}
-                                            onChange={(event) => updatePost(post.id, { caption: event.target.value })}
-                                            placeholder="Caption"
-                                        />
-                                        <input
-                                            className="form-field"
-                                            value={post.hashtags || ""}
-                                            onChange={(event) => updatePost(post.id, { hashtags: event.target.value })}
-                                            placeholder="#LocalBusiness #DigitalGrowth"
-                                        />
-                                        <div className="grid gap-3 md:grid-cols-2">
-                                            <label className="relative">
-                                                <Megaphone className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-                                                <input
-                                                    className="form-field pl-11"
-                                                    value={post.cta}
-                                                    onChange={(event) => updatePost(post.id, { cta: event.target.value })}
-                                                    placeholder="CTA"
-                                                />
-                                            </label>
-                                            <label className="relative">
-                                                <Link2 className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
-                                                <input
-                                                    className="form-field pl-11"
-                                                    value={post.link}
-                                                    onChange={(event) => updatePost(post.id, { link: event.target.value })}
-                                                    placeholder="Website or WhatsApp link"
-                                                />
-                                            </label>
-                                        </div>
-                                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/60 p-3">
-                                            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted)]">
-                                                <CalendarDays className="h-3.5 w-3.5 text-[var(--accent)]" />
-                                                Schedule Date &amp; Time (12-Hour IST)
+
+                                        <div className="grid gap-3">
+                                            <div className="flex flex-wrap items-start justify-between gap-2">
+                                                <div>
+                                                    <p className="text-xs font-black uppercase tracking-[0.14em] text-[var(--muted)]">
+                                                        {isVideo ? "Video / Reel Campaign Item" : "Image Campaign Item"}
+                                                    </p>
+                                                    <p className="mt-0.5 text-xs font-semibold text-[var(--mid)] sm:text-sm">
+                                                        {isAnalyzing(post.id)
+                                                            ? `AI is analyzing this ${isVideo ? "video" : "image"} and writing your caption...`
+                                                            : "Review or edit the AI title, caption & IST schedule time."}
+                                                    </p>
+                                                </div>
                                             </div>
-                                            <DateTime12HourISTPicker
-                                                value={post.scheduledFor}
-                                                onChange={(nextIso) => updatePost(post.id, { scheduledFor: nextIso })}
+                                            <input
+                                                className="form-field py-2 text-sm font-bold"
+                                                value={post.title}
+                                                onChange={(event) => updatePost(post.id, { title: event.target.value })}
+                                                placeholder="Title"
                                             />
+                                            <textarea
+                                                className="form-field min-h-24 text-sm"
+                                                value={post.caption}
+                                                onChange={(event) => updatePost(post.id, { caption: event.target.value })}
+                                                placeholder="Caption"
+                                            />
+                                            <input
+                                                className="form-field py-2 text-sm"
+                                                value={post.hashtags || ""}
+                                                onChange={(event) => updatePost(post.id, { hashtags: event.target.value })}
+                                                placeholder="#ORVA #LocalBusiness #DigitalGrowth"
+                                            />
+                                            <div className="grid gap-3 md:grid-cols-2">
+                                                <label className="relative">
+                                                    <Megaphone className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                                                    <input
+                                                        className="form-field py-2 pl-11 text-sm"
+                                                        value={post.cta}
+                                                        onChange={(event) => updatePost(post.id, { cta: event.target.value })}
+                                                        placeholder="CTA"
+                                                    />
+                                                </label>
+                                                <label className="relative">
+                                                    <Link2 className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                                                    <input
+                                                        className="form-field py-2 pl-11 text-sm"
+                                                        value={post.link}
+                                                        onChange={(event) => updatePost(post.id, { link: event.target.value })}
+                                                        placeholder="Website or WhatsApp link"
+                                                    />
+                                                </label>
+                                            </div>
+                                            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/60 p-3">
+                                                <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted)]">
+                                                    <CalendarDays className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                                    Schedule Date &amp; Time (12-Hour IST)
+                                                </div>
+                                                <DateTime12HourISTPicker
+                                                    value={post.scheduledFor}
+                                                    onChange={(nextIso) => updatePost(post.id, { scheduledFor: nextIso })}
+                                                />
+                                            </div>
+                                            <p className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted)]">
+                                                Scheduled: {readableSchedule(post.scheduledFor)}
+                                            </p>
+                                            <div className="flex flex-wrap gap-2">
+                                                <button
+                                                    type="button"
+                                                    className="btn-primary btn-sm rounded-full"
+                                                    disabled={isAnalyzing(post.id)}
+                                                    onClick={() => generateCaption(post, index)}
+                                                >
+                                                    {isAnalyzing(post.id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                                                    {isAnalyzing(post.id) ? "Writing..." : "Refresh AI Caption"}
+                                                </button>
+                                                <button type="button" className="btn-secondary btn-sm rounded-full" onClick={() => copyPost(post)}>
+                                                    <Copy className="h-4 w-4" />
+                                                    Copy Caption
+                                                </button>
+                                            </div>
                                         </div>
-                                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
-                                            Auto scheduled: {readableSchedule(post.scheduledFor)} · editable
-                                        </p>
-                                        <div className="flex flex-wrap gap-2">
-                                            <button type="button" className="btn-primary" disabled={isAnalyzing(post.id)} onClick={() => generateCaption(post, index)}>
-                                                {isAnalyzing(post.id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                                                {isAnalyzing(post.id) ? "Reading image..." : "Read image with AI"}
-                                            </button>
-                                            <button type="button" className="btn-secondary" onClick={() => copyPost(post)}>
-                                                <Copy className="h-4 w-4" />
-                                                Copy post
-                                            </button>
-                                        </div>
-                                    </div>
-                                </article>
-                            ))}
+                                    </article>
+                                );
+                            })}
                         </div>
                     )}
 
                     {hasPosts ? (
-                        <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm leading-6 text-blue-900">
+                        <div className="mt-6 rounded-2xl border border-blue-200 bg-blue-50/90 p-4 text-sm leading-6 text-blue-950 sm:p-5">
                             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                                 <div>
-                                    <p className="font-bold">{completedPosts.length} of {posts.length} posts have caption and CTA text ready.</p>
-                                    <p>These are marketing posts, not product inventory. Save them to Growth Autopilot to schedule or publish them.</p>
+                                    <p className="font-extrabold">
+                                        {completedPosts.length} of {posts.length} marketing item{posts.length === 1 ? "" : "s"} ready to launch
+                                        {uploadingAnyVideo ? " (finishing video upload...)" : ""}
+                                    </p>
+                                    <p className="text-xs text-blue-900/80 sm:text-sm">
+                                        Images publish as Feed Posts and Videos publish as Reels on your selected channels.
+                                    </p>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-white px-3 py-2 font-bold text-blue-900">
-                                        <input type="checkbox" checked={selectedPlatforms.includes("instagram_post")} onChange={() => togglePlatform("instagram_post")} />
-                                        Instagram
+                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-white px-3.5 py-2 text-xs font-extrabold text-blue-900 sm:text-sm">
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedPlatforms.includes("instagram_post")}
+                                            onChange={() => togglePlatform("instagram_post")}
+                                        />
+                                        Instagram (Posts &amp; Reels)
                                     </label>
-                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-white px-3 py-2 font-bold text-blue-900">
-                                        <input type="checkbox" checked={selectedPlatforms.includes("facebook_post")} onChange={() => togglePlatform("facebook_post")} />
-                                        Facebook
+                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-blue-200 bg-white px-3.5 py-2 text-xs font-extrabold text-blue-900 sm:text-sm">
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedPlatforms.includes("facebook_post")}
+                                            onChange={() => togglePlatform("facebook_post")}
+                                        />
+                                        Facebook (Posts &amp; Reels)
                                     </label>
                                 </div>
                             </div>
                             <div className="mt-4 flex flex-wrap gap-3">
-                                <button type="button" className="btn-primary" disabled={savingToScheduler || !completedPosts.length} onClick={saveToScheduler}>
+                                <button
+                                    type="button"
+                                    className="btn-liquid"
+                                    disabled={savingToScheduler || uploadingAnyVideo || !completedPosts.length}
+                                    onClick={saveToScheduler}
+                                >
                                     {savingToScheduler ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                                    {savingToScheduler ? "Saving..." : "Save to Growth Autopilot"}
+                                    {savingToScheduler
+                                        ? "Designing & Scheduling..."
+                                        : uploadingAnyVideo
+                                            ? "Uploading Videos..."
+                                            : "Design & Launch Campaign →"}
                                 </button>
-                                <a className="btn-secondary" href="/dashboard/growth-autopilot">Open Growth Autopilot</a>
+                                <a className="btn-secondary rounded-full" href="/dashboard?view=growth-autopilot">
+                                    Open Weekly Calendar
+                                </a>
                             </div>
                             {schedulerResult?.campaign?.id ? (
                                 <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800">
-                                    Saved {schedulerResult.items?.length || 0} post{schedulerResult.items?.length === 1 ? "" : "s"} to Growth Autopilot. Open the scheduler to preview, approve, pause, or publish.
+                                    Scheduled {schedulerResult.items?.length || 0} campaign item{schedulerResult.items?.length === 1 ? "" : "s"} on your Weekly Calendar!
                                 </div>
                             ) : null}
                         </div>

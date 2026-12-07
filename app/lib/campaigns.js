@@ -1,8 +1,8 @@
-import { publishProductToFacebookPage } from "./facebookPage";
+import { publishProductReelToFacebookPage, publishProductToFacebookPage } from "./facebookPage";
 import { buildFacebookPageCaption, buildInstagramCaption, productName, productNotes, productStock } from "./inventory";
-import { publishProductToInstagram } from "./instagramPublishing";
+import { publishProductReelToInstagram, publishProductToInstagram } from "./instagramPublishing";
 import { requireActiveSubscription } from "./onboarding";
-import { publicProductImageFields } from "./productImageStorage";
+import { publicProductImageFields, publicProductMediaFields } from "./productImageStorage";
 import { formatINR } from "./pricing";
 import { istDateParts, istTodayISO, nowISTISOString, scheduledISTISOString } from "./istDate";
 
@@ -21,7 +21,11 @@ export const platformOptions = [
     { id: "whatsapp_status", label: "WhatsApp Status", channel: "whatsapp_status", kind: "status" },
 ];
 
-export const autoPublishablePlatformIds = ["instagram_post", "facebook_post"];
+export const autoPublishablePlatformIds = ["instagram_post", "facebook_post", "instagram_reel", "facebook_reel"];
+
+function isVideoMediaUrl(url = "") {
+    return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(String(url || "").trim());
+}
 
 function isRealUuid(value) {
     return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -329,17 +333,19 @@ export async function publishCampaignItem({ supabase, item, userId }) {
         if (!data || (data.user_id || data.client_id) !== userId) throw new Error("Product not found.");
         product = data;
     } else {
-        if (!item.media_url) throw new Error("This scheduled post is missing an image.");
+        if (!item.media_url) throw new Error("This scheduled post is missing media.");
+        const isVideo = item.content_type === "instagram_reel" || item.content_type === "facebook_reel" || isVideoMediaUrl(item.media_url);
         product = {
             id: item.id,
             user_id: userId,
             client_id: userId,
-            name: item.generated_title || "Marketing Post",
-            product_name: item.generated_title || "Marketing Post",
+            name: item.generated_title || "Marketing Content",
+            product_name: item.generated_title || "Marketing Content",
             description: item.generated_caption || "",
             notes: item.generated_caption || "",
-            image_url: item.media_url,
-            cleaned_image_url: item.media_url,
+            image_url: isVideo ? null : item.media_url,
+            cleaned_image_url: isVideo ? null : item.media_url,
+            reel_video_url: isVideo ? item.media_url : null,
             price: 0,
             stock: 1,
             status: "in_stock",
@@ -352,9 +358,21 @@ export async function publishCampaignItem({ supabase, item, userId }) {
         item.generated_hashtags && !String(item.generated_caption || "").includes(item.generated_hashtags) ? item.generated_hashtags : "",
     ].filter(Boolean).join("\n\n");
     const allowEmptyCaption = item.campaigns?.settings?.source === "quick_photo_post";
+    const videoUrl = product.reel_video_url || (isVideoMediaUrl(item.media_url) ? item.media_url : "");
+    const shouldPublishAsVideo = item.content_type === "instagram_reel" || item.content_type === "facebook_reel" || Boolean(videoUrl && !product.cleaned_image_url && !product.image_url);
 
     let result;
-    if (item.content_type === "instagram_post") {
+    if (item.content_type === "instagram_reel" || (item.content_type === "instagram_post" && shouldPublishAsVideo)) {
+        const publishProduct = await publicProductMediaFields({ ...product, reel_video_url: videoUrl || item.media_url }, { userId, productId: product.id });
+        const connection = await connectionFor(supabase, userId, "instagram");
+        if (!mockMode && connection?.status !== "connected") throw new Error("Instagram is not connected. Use manual export or connect Instagram.");
+        result = await publishProductReelToInstagram({ product: publishProduct, connection, mockMode, caption: campaignCaption });
+    } else if (item.content_type === "facebook_reel" || (item.content_type === "facebook_post" && shouldPublishAsVideo)) {
+        const publishProduct = await publicProductMediaFields({ ...product, reel_video_url: videoUrl || item.media_url }, { userId, productId: product.id });
+        const connection = await connectionFor(supabase, userId, "facebook_page");
+        if (!mockMode && connection?.status !== "connected") throw new Error("Facebook Page is not connected. Use manual export or connect Facebook.");
+        result = await publishProductReelToFacebookPage({ product: publishProduct, connection, mockMode, caption: campaignCaption });
+    } else if (item.content_type === "instagram_post") {
         const publishProduct = await publicProductImageFields(product, { userId, productId: product.id });
         const connection = await connectionFor(supabase, userId, "instagram");
         if (!mockMode && connection?.status !== "connected") throw new Error("Instagram is not connected. Use manual export or connect Instagram.");
