@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { publishCampaignItem, refreshCampaignCompletion } from "../../lib/campaigns";
+import { publishDueCampaignItems } from "../../lib/campaignAutomation";
 import { buildAdDraft, buildAutopilotDrafts, buildHourlyCampaignDrafts, normalizeAutopilotItem } from "../../lib/growthAutopilot";
 import { publishDueGrowthAutopilotItems, publishGrowthAutopilotItem } from "../../lib/growthAutopilotPublishing";
 import { requireActiveSubscription } from "../../lib/onboarding";
@@ -26,13 +28,50 @@ const allowedActions = new Set([
     "resume_automation",
 ]);
 
-const MAX_SCHEDULE_WINDOW_MS = 7.5 * 24 * 60 * 60 * 1000; // Next 7 days
+const MAX_SCHEDULE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // Up to 90 days ahead for multi-week marketing campaigns
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isVideoUrl(url = "") {
+    return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(String(url || ""));
+}
+
+function normalizeCampaignItemForCalendar(row) {
+    const contentType = String(row.content_type || "instagram_post").toLowerCase();
+    const isFacebook = contentType.startsWith("facebook");
+    const isReel = contentType.includes("reel") || isVideoUrl(row.media_url);
+    const timeKey = String(row.scheduled_at || row.created_at || "").slice(0, 16);
+    const mediaKey = String(row.media_url || row.generated_title || row.id).slice(0, 120);
+    return {
+        id: `ci:${row.id}`,
+        rawId: row.id,
+        source: "campaign_item",
+        campaign_id: row.campaign_id,
+        user_id: row.client_id,
+        product_id: row.product_id || null,
+        channel: isFacebook ? "facebook_page" : "instagram",
+        content_type: isReel ? "reel" : "post",
+        format: isReel ? "reel" : "post",
+        title: row.generated_title || (isReel ? "Marketing Reel" : "Marketing Post"),
+        template_name: isReel ? "reel" : "post",
+        caption: row.generated_caption || "",
+        hashtags: row.generated_hashtags || "",
+        scheduled_for: row.scheduled_at || row.created_at,
+        published_at: row.status === "published" ? (row.updated_at || row.scheduled_at) : null,
+        status: row.status || "scheduled",
+        error_message: row.error_message || "",
+        automation_paused: row.campaigns?.status === "paused",
+        mediaUrl: row.media_url || "",
+        slideUrls: [],
+        mediaKind: isReel ? "video" : "image",
+        groupId: `ci-${row.campaign_id || "m"}-${timeKey}-${mediaKey}`,
+        advisorNote: row.campaigns?.name ? `Campaign: ${row.campaigns.name}` : "Marketing Content Campaign",
+    };
+}
 
 function isWithinActiveCalendarWindow(row) {
     const nowMs = Date.now();
     const sevenDaysAgoMs = nowMs - SEVEN_DAYS_MS;
-    const sevenDaysAheadMs = nowMs + MAX_SCHEDULE_WINDOW_MS;
+    const futureCutoffMs = nowMs + MAX_SCHEDULE_WINDOW_MS;
 
     if (row.status === "published") {
         const publishedRef = new Date(row.published_at || row.scheduled_for || row.updated_at || 0).getTime();
@@ -42,7 +81,7 @@ function isWithinActiveCalendarWindow(row) {
     // For scheduled / approved / failed / draft items, hide stale history older than 7 days
     const scheduledRef = new Date(row.scheduled_for || row.created_at || 0).getTime();
     if (!Number.isFinite(scheduledRef)) return false;
-    return scheduledRef >= sevenDaysAgoMs && scheduledRef <= sevenDaysAheadMs;
+    return scheduledRef >= sevenDaysAgoMs && scheduledRef <= futureCutoffMs;
 }
 
 function tableMissing(error) {
@@ -104,7 +143,7 @@ function validateScheduleTimestamp(rawDate) {
         return { ok: false, error: "Choose a time in the future." };
     }
     if (parsed.getTime() > nowMs + MAX_SCHEDULE_WINDOW_MS) {
-        return { ok: false, error: "Weekly Calendar allows scheduling up to 7 days in advance." };
+        return { ok: false, error: "Calendar allows scheduling up to 90 days in advance." };
     }
     return { ok: true, iso: parsed.toISOString() };
 }
@@ -118,7 +157,7 @@ export async function GET(request) {
 
     const supabase = createSupabaseServiceRole();
     try {
-        const [products, { data, error }, { data: connRows }] = await Promise.all([
+        const [products, { data, error }, { data: connRows }, campaignItemsRes] = await Promise.all([
             loadProducts(supabase, user.id),
             supabase
                 .from("growth_autopilot_items")
@@ -132,11 +171,18 @@ export async function GET(request) {
                 .select("channel, status, external_account_name")
                 .eq("user_id", user.id)
                 .in("channel", ["instagram", "facebook"]),
+            supabase
+                .from("campaign_items")
+                .select("*, campaigns(id, name, status)")
+                .eq("client_id", user.id)
+                .neq("status", "removed")
+                .neq("status", "cancelled")
+                .order("scheduled_at", { ascending: true, nullsFirst: false }),
         ]);
 
         if (error && !tableMissing(error)) throw error;
 
-        const storedItems = (data || [])
+        const autopilotItems = (data || [])
             .filter(isWithinActiveCalendarWindow)
             .map((row) => ({
                 ...normalizeAutopilotItem(row),
@@ -147,6 +193,17 @@ export async function GET(request) {
                 groupId: row.product_snapshot?.groupId || "",
                 advisorNote: row.product_snapshot?.advisorNote || "",
             }));
+
+        const campaignRows = campaignItemsRes?.error ? [] : (campaignItemsRes?.data || []);
+        const bridgedCampaignItems = campaignRows
+            .map(normalizeCampaignItemForCalendar)
+            .filter(isWithinActiveCalendarWindow);
+
+        const storedItems = [...autopilotItems, ...bridgedCampaignItems].sort((a, b) => {
+            const ta = new Date(a.scheduled_for || 0).getTime();
+            const tb = new Date(b.scheduled_for || 0).getTime();
+            return ta - tb;
+        });
 
         const paused = storedItems.some((item) => item.status === "scheduled" && item.automation_paused);
 
@@ -371,7 +428,11 @@ export async function POST(request) {
         if (action === "publish_due") {
             const access = await requireActiveSubscription(user.id);
             if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status || 403 });
-            const dueResults = await publishDueGrowthAutopilotItems(supabase, 10, user.id);
+            const [gaDue, ciDue] = await Promise.all([
+                publishDueGrowthAutopilotItems(supabase, 10, user.id),
+                publishDueCampaignItems(supabase, { clientId: user.id, limit: 10 }).catch(() => []),
+            ]);
+            const dueResults = [...gaDue, ...ciDue];
             const publishedCount = dueResults.filter((r) => r.status === "published").length;
             const failedCount = dueResults.filter((r) => r.status === "failed").length;
             return NextResponse.json({
@@ -436,10 +497,20 @@ export async function POST(request) {
                 .eq("posting_mode", "auto_post")
                 .in("status", ["scheduled", "approved", "draft"])
                 .select("*");
-            if (error) {
-                if (tableMissing(error) || schemaMissing(error)) return NextResponse.json({ error: tableSetupError() }, { status: 503 });
+            if (error && !tableMissing(error)) {
+                if (schemaMissing(error)) return NextResponse.json({ error: tableSetupError() }, { status: 503 });
                 throw error;
             }
+            // Also pause/resume Marketing Content campaigns cleanly
+            await supabase
+                .from("campaigns")
+                .update({
+                    status: shouldPause ? "paused" : "active",
+                    updated_at: nowISTISOString(),
+                })
+                .eq("client_id", user.id)
+                .in("status", shouldPause ? ["active", "scheduled"] : ["paused"])
+                .then(() => null, () => null);
             return NextResponse.json({
                 message: shouldPause
                     ? "Auto-posting paused. Your scheduled calendar is saved and won't post until resumed."
@@ -455,75 +526,147 @@ export async function POST(request) {
         const targetIds = requestedIds.length ? [...new Set(requestedIds)] : (itemId ? [itemId] : []);
         if (!targetIds.length) return NextResponse.json({ error: "Choose a calendar item." }, { status: 400 });
 
+        const ciTargetIds = targetIds.filter((id) => id.startsWith("ci:")).map((id) => id.slice(3)).filter(Boolean);
+        const gaTargetIds = targetIds.filter((id) => !id.startsWith("ci:"));
+
         if (action === "reschedule") {
             const timeCheck = validateScheduleTimestamp(body.scheduledFor);
             if (!timeCheck.ok) return NextResponse.json({ error: timeCheck.error }, { status: 400 });
 
-            const { data, error } = await supabase
-                .from("growth_autopilot_items")
-                .update({
-                    scheduled_for: timeCheck.iso,
-                    status: "scheduled",
-                    posting_mode: "auto_post",
-                    error_message: null,
-                    updated_at: nowISTISOString(),
-                })
-                .in("id", targetIds)
-                .eq("user_id", user.id)
-                .neq("status", "published")
-                .select("*");
-            if (error) throw error;
-            return NextResponse.json({ message: "Post rescheduled on your calendar.", items: (data || []).map(normalizeAutopilotItem) });
+            let updatedGa = [];
+            if (gaTargetIds.length) {
+                const { data, error } = await supabase
+                    .from("growth_autopilot_items")
+                    .update({
+                        scheduled_for: timeCheck.iso,
+                        status: "scheduled",
+                        posting_mode: "auto_post",
+                        error_message: null,
+                        updated_at: nowISTISOString(),
+                    })
+                    .in("id", gaTargetIds)
+                    .eq("user_id", user.id)
+                    .neq("status", "published")
+                    .select("*");
+                if (error) throw error;
+                updatedGa = (data || []).map(normalizeAutopilotItem);
+            }
+            if (ciTargetIds.length) {
+                const { error: ciErr } = await supabase
+                    .from("campaign_items")
+                    .update({
+                        scheduled_at: timeCheck.iso,
+                        status: "scheduled",
+                        error_message: null,
+                        updated_at: nowISTISOString(),
+                    })
+                    .in("id", ciTargetIds)
+                    .eq("client_id", user.id)
+                    .neq("status", "published");
+                if (ciErr) throw ciErr;
+            }
+            return NextResponse.json({ message: "Post rescheduled on your calendar.", items: updatedGa });
         }
 
         if (action === "cancel") {
-            const { data, error } = await supabase
-                .from("growth_autopilot_items")
-                .update({
-                    status: "cancelled",
-                    updated_at: nowISTISOString(),
-                })
-                .in("id", targetIds)
-                .eq("user_id", user.id)
-                .select("*");
-            if (error) throw error;
-            return NextResponse.json({ message: "Removed from your Weekly Calendar.", items: (data || []).map(normalizeAutopilotItem) });
+            let updatedGa = [];
+            if (gaTargetIds.length) {
+                const { data, error } = await supabase
+                    .from("growth_autopilot_items")
+                    .update({
+                        status: "cancelled",
+                        updated_at: nowISTISOString(),
+                    })
+                    .in("id", gaTargetIds)
+                    .eq("user_id", user.id)
+                    .select("*");
+                if (error) throw error;
+                updatedGa = (data || []).map(normalizeAutopilotItem);
+            }
+            if (ciTargetIds.length) {
+                const { error: ciErr } = await supabase
+                    .from("campaign_items")
+                    .update({
+                        status: "removed",
+                        updated_at: nowISTISOString(),
+                    })
+                    .in("id", ciTargetIds)
+                    .eq("client_id", user.id);
+                if (ciErr) throw ciErr;
+            }
+            return NextResponse.json({ message: "Removed from your Calendar.", items: updatedGa });
         }
 
         if (action === "publish") {
             const access = await requireActiveSubscription(user.id);
             if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status || 403 });
 
-            const { data: targetRows, error: loadErr } = await supabase
-                .from("growth_autopilot_items")
-                .select("*")
-                .in("id", targetIds)
-                .eq("user_id", user.id);
-            if (loadErr) throw loadErr;
-            const pendingRows = (targetRows || []).filter((r) => r.status !== "published");
-            if (!pendingRows.length) return NextResponse.json({ error: "This item is already published." }, { status: 400 });
-
             const published = [];
             const errors = [];
-            for (const row of pendingRows) {
-                try {
-                    const updated = await publishGrowthAutopilotItem({ supabase, userId: user.id, item: row });
-                    published.push(normalizeAutopilotItem(updated));
-                } catch (publishError) {
-                    const errMsg = publishError.message || "Could not publish item.";
-                    errors.push(`${row.channel === "facebook_page" ? "Facebook Page" : "Instagram"}: ${errMsg}`);
-                    await supabase
-                        .from("growth_autopilot_items")
-                        .update({
-                            status: "failed",
-                            error_message: errMsg,
-                            updated_at: nowISTISOString(),
-                        })
-                        .eq("id", row.id)
-                        .eq("user_id", user.id);
+
+            if (gaTargetIds.length) {
+                const { data: targetRows, error: loadErr } = await supabase
+                    .from("growth_autopilot_items")
+                    .select("*")
+                    .in("id", gaTargetIds)
+                    .eq("user_id", user.id);
+                if (loadErr) throw loadErr;
+                const pendingRows = (targetRows || []).filter((r) => r.status !== "published");
+                for (const row of pendingRows) {
+                    try {
+                        const updated = await publishGrowthAutopilotItem({ supabase, userId: user.id, item: row });
+                        published.push(normalizeAutopilotItem(updated));
+                    } catch (publishError) {
+                        const errMsg = publishError.message || "Could not publish item.";
+                        errors.push(`${row.channel === "facebook_page" ? "Facebook Page" : "Instagram"}: ${errMsg}`);
+                        await supabase
+                            .from("growth_autopilot_items")
+                            .update({
+                                status: "failed",
+                                error_message: errMsg,
+                                updated_at: nowISTISOString(),
+                            })
+                            .eq("id", row.id)
+                            .eq("user_id", user.id);
+                    }
                 }
             }
 
+            if (ciTargetIds.length) {
+                const { data: ciRows, error: ciLoadErr } = await supabase
+                    .from("campaign_items")
+                    .select("*, campaigns(*)")
+                    .in("id", ciTargetIds)
+                    .eq("client_id", user.id);
+                if (ciLoadErr) throw ciLoadErr;
+                const pendingCiRows = (ciRows || []).filter((r) => r.status !== "published");
+                const touchedCampaigns = new Set();
+                for (const row of pendingCiRows) {
+                    try {
+                        const updated = await publishCampaignItem({ supabase, item: row, userId: user.id });
+                        published.push(normalizeCampaignItemForCalendar(updated));
+                        if (row.campaign_id) touchedCampaigns.add(row.campaign_id);
+                    } catch (publishError) {
+                        const errMsg = publishError.message || "Could not publish campaign item.";
+                        const chName = String(row.content_type || "").startsWith("facebook") ? "Facebook Page" : "Instagram";
+                        errors.push(`${chName}: ${errMsg}`);
+                        await supabase
+                            .from("campaign_items")
+                            .update({
+                                status: "failed",
+                                error_message: errMsg,
+                                updated_at: nowISTISOString(),
+                            })
+                            .eq("id", row.id)
+                            .eq("client_id", user.id);
+                    }
+                }
+                await Promise.all([...touchedCampaigns].map((cId) => refreshCampaignCompletion(supabase, cId).catch(() => null)));
+            }
+
+            if (!published.length && !errors.length) {
+                return NextResponse.json({ error: "This item is already published." }, { status: 400 });
+            }
             if (!published.length && errors.length) {
                 return NextResponse.json({ error: errors.join(" · ") }, { status: 502 });
             }

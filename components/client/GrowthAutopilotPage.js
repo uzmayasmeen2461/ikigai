@@ -260,7 +260,8 @@ export function GrowthAutopilotPage() {
 
     // Planner Mode: "advisor" (Campaign Advisor) vs "manual" (Pick everything yourself)
     const [plannerMode, setPlannerMode] = useState("advisor");
-    const [plannerOpen, setPlannerOpen] = useState(true);
+    const [plannerOpen, setPlannerOpen] = useState(false);
+    const plannerInitRef = useRef(false);
 
     // Schedule List filters
     const [selectedDateView, setSelectedDateView] = useState("all");
@@ -310,10 +311,16 @@ export function GrowthAutopilotPage() {
             }
             const loadedProducts = data.products || [];
             const loadedConns = data.connections || [];
+            const loadedItems = data.items || [];
             setProducts(loadedProducts);
             setConnections(loadedConns);
-            setItems(data.items || []);
+            setItems(loadedItems);
             setAutomationPaused(Boolean(data.automationPaused));
+            if (!plannerInitRef.current) {
+                plannerInitRef.current = true;
+                const hasScheduled = loadedItems.some((item) => item.status !== "published");
+                setPlannerOpen(!hasScheduled);
+            }
 
             const hasIg = loadedConns.some((c) => c.channel === "instagram" && c.status === "connected");
             const hasFb = loadedConns.some((c) => c.channel === "facebook" && c.status === "connected");
@@ -342,6 +349,23 @@ export function GrowthAutopilotPage() {
     useEffect(() => {
         queueMicrotask(loadCalendar);
     }, [loadCalendar]);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const params = new URLSearchParams(window.location.search);
+        if (params.get("created") === "1") {
+            const count = Number(params.get("count") || 0);
+            setPlannerOpen(false);
+            setSelectedDateView("all");
+            setStatusFilter("upcoming");
+            setMessage({
+                type: "success",
+                text: count > 0
+                    ? `Campaign scheduled! All ${count} marketing item${count === 1 ? "" : "s"} are live in your schedule below.`
+                    : "Your marketing campaign is scheduled and live in your calendar below!",
+            });
+        }
+    }, []);
 
     const igConnected = connections.some((c) => c.channel === "instagram" && c.status === "connected");
     const fbConnected = connections.some((c) => c.channel === "facebook" && c.status === "connected");
@@ -392,9 +416,12 @@ export function GrowthAutopilotPage() {
     const stats = useMemo(() => {
         const scheduledCount = upcomingCards.length;
         const publishedCount = publishedCards.length;
-        const daysPlanned = Object.values(dayCounts).filter((c) => c > 0).length;
+        const uniqueUpcomingDays = new Set(
+            upcomingCards.map((card) => stableDateKey(card.primary.scheduled_for)).filter(Boolean)
+        );
+        const daysPlanned = uniqueUpcomingDays.size;
         return { scheduledCount, publishedCount, daysPlanned };
-    }, [dayCounts, upcomingCards.length, publishedCards.length]);
+    }, [upcomingCards, publishedCards.length]);
 
     // --- Campaign Advisor helpers ---
     const regenerateAdvisor = () => {
@@ -783,10 +810,23 @@ export function GrowthAutopilotPage() {
                 }`}
             >
                 <div className="flex min-w-0 items-start gap-3.5">
-                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                    <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                         {item.mediaUrl && item.mediaKind !== "video" ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img src={item.mediaUrl} alt={item.title} className="h-full w-full object-contain p-0.5" />
+                        ) : item.mediaKind === "video" && item.mediaUrl ? (
+                            <>
+                                <video
+                                    src={item.mediaUrl}
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="h-full w-full object-cover"
+                                />
+                                <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1 py-0.5 text-[9px] font-extrabold uppercase text-white">
+                                    Reel
+                                </span>
+                            </>
                         ) : item.mediaKind === "video" ? (
                             <Film className="h-6 w-6 text-[var(--accent)]" />
                         ) : (
@@ -846,6 +886,9 @@ export function GrowthAutopilotPage() {
                         </div>
 
                         <h3 className="mt-1.5 truncate text-base font-bold text-[var(--ink)]">{item.title}</h3>
+                        {item.caption ? (
+                            <p className="mt-0.5 line-clamp-2 text-xs text-[var(--mid)]">{item.caption}</p>
+                        ) : null}
 
                         {/* Highlighted clear date & 12-hour IST time banner */}
                         <div className={`mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${
@@ -876,15 +919,13 @@ export function GrowthAutopilotPage() {
                         {isEditingTime ? (
                             <div className="mt-3 space-y-2.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <select
+                                    <input
+                                        type="date"
                                         className="form-field w-auto py-1.5 text-xs font-bold"
+                                        min={weekDays[0]?.iso}
                                         value={rescheduleDay}
                                         onChange={(e) => setRescheduleDay(e.target.value)}
-                                    >
-                                        {weekDays.map((d) => (
-                                            <option key={d.iso} value={d.iso}>{d.label} ({d.dayNum} {d.monthShort})</option>
-                                        ))}
-                                    </select>
+                                    />
                                     <Time12HourPicker value={rescheduleTime} onChange={setRescheduleTime} compact />
                                 </div>
                                 <div className="flex flex-wrap gap-2">
@@ -942,8 +983,7 @@ export function GrowthAutopilotPage() {
                                 onClick={() => {
                                     setRescheduleKey(card.key);
                                     const currentKey = stableDateKey(item.scheduled_for);
-                                    const matchingDay = weekDays.find((d) => d.iso === currentKey);
-                                    setRescheduleDay(matchingDay ? matchingDay.iso : (weekDays[1]?.iso || weekDays[0].iso));
+                                    setRescheduleDay(currentKey || weekDays[1]?.iso || weekDays[0].iso);
                                     setRescheduleTime(istTime12FromIso(item.scheduled_for));
                                 }}
                                 className="btn-secondary btn-sm rounded-full"
@@ -984,8 +1024,8 @@ export function GrowthAutopilotPage() {
 
                 {/* Overview Stats */}
                 <section className="mb-6 grid gap-4 sm:grid-cols-3">
-                    <StatCard label="Scheduled (Next 7 Days)" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
-                    <StatCard label="Days Planned (of 7)" value={`${stats.daysPlanned} / 7`} icon={Clock3} accent="bg-indigo-500" />
+                    <StatCard label="Scheduled Ahead" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
+                    <StatCard label="Days Scheduled" value={stats.daysPlanned} icon={Clock3} accent="bg-indigo-500" />
                     <StatCard label="Published (Last 7 Days)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
                 </section>
 
@@ -1074,8 +1114,113 @@ export function GrowthAutopilotPage() {
                     </div>
                 </section>
 
-                {/* Planner Section: Campaign Advisor vs Manual Pick & Schedule */}
+                {/* Scheduled Queue & Published Last 7 Days (always visible first so scheduled campaigns are immediately on screen) */}
                 <section className="dashboard-panel mb-6 p-5 sm:p-6">
+                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <h2 className="text-xl font-bold text-[var(--ink)]">
+                                {selectedDateView === "all"
+                                    ? "Your Scheduled Campaign & Activity"
+                                    : `${weekDays.find((d) => d.iso === selectedDateView)?.label || selectedDateView} Schedule`}
+                            </h2>
+                            <p className="text-sm text-[var(--mid)]">
+                                {automationPaused
+                                    ? "Auto-posting is paused. Resume anytime to let ORVA publish automatically."
+                                    : "Showing all upcoming scheduled posts & reels (including Marketing Content campaigns) and recently published posts."}
+                            </p>
+                        </div>
+
+                        {/* Clear Status Filter Pills */}
+                        <div className="inline-flex flex-wrap rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
+                            {[
+                                { id: "all", label: `All (${filteredUpcoming.length + filteredPublished.length})` },
+                                { id: "upcoming", label: `Scheduled Ahead (${filteredUpcoming.length})` },
+                                { id: "published", label: `Already Published · 7d (${filteredPublished.length})` },
+                            ].map((tab) => (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setStatusFilter(tab.id)}
+                                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                                        statusFilter === tab.id
+                                            ? "bg-[var(--ink)] text-[var(--white)] shadow-sm"
+                                            : "text-[var(--mid)] hover:text-[var(--ink)]"
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {loading ? (
+                        <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
+                            <Loader2 className="h-4 w-4 animate-spin" /> Loading calendar...
+                        </div>
+                    ) : (filteredUpcoming.length === 0 && filteredPublished.length === 0) ? (
+                        <EmptyState
+                            icon={CalendarDays}
+                            title="No posts scheduled yet"
+                            description="Upload photos, videos & reels in Marketing Content, or use Campaign Advisor / Pick & Schedule Myself below to plan your calendar."
+                            action={
+                                <Link href="/dashboard/upload-inventory/content" className="btn-liquid mt-4 inline-flex">
+                                    Upload Marketing Content
+                                </Link>
+                            }
+                        />
+                    ) : (
+                        <div className="space-y-7">
+                            {/* SECTION 1: UPCOMING SCHEDULED */}
+                            {(statusFilter === "all" || statusFilter === "upcoming") ? (
+                                <div>
+                                    <div className="mb-3 flex items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-[var(--accent)]">
+                                            <Clock3 className="h-4 w-4" />
+                                            Scheduled Ahead ({filteredUpcoming.length})
+                                        </h3>
+                                        <span className="text-xs font-semibold text-[var(--mid)]">
+                                            Will auto-post at the highlighted IST time
+                                        </span>
+                                    </div>
+                                    {filteredUpcoming.length > 0 ? (
+                                        <div className="grid gap-3">
+                                            {filteredUpcoming.map((card) => renderScheduleCard(card, false))}
+                                        </div>
+                                    ) : (
+                                        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
+                                            No upcoming posts scheduled for this view yet.
+                                        </div>
+                                    )}
+                                </div>
+                            ) : null}
+
+                            {/* SECTION 2: ALREADY PUBLISHED (LAST 7 DAYS ONLY) */}
+                            {(statusFilter === "all" || statusFilter === "published") && filteredPublished.length > 0 ? (
+                                <div className={statusFilter === "all" ? "border-t border-[var(--border)] pt-6" : ""}>
+                                    <div className="mb-3 flex items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-emerald-700">
+                                            <CheckCircle2 className="h-4 w-4" />
+                                            Already Published — Last 7 Days ({filteredPublished.length})
+                                        </h3>
+                                        <span className="text-xs font-semibold text-[var(--mid)]">
+                                            Completed posts older than 7 days clear automatically
+                                        </span>
+                                    </div>
+                                    <div className="grid gap-3">
+                                        {filteredPublished.map((card) => renderScheduleCard(card, true))}
+                                    </div>
+                                </div>
+                            ) : statusFilter === "published" ? (
+                                <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
+                                    No posts have been published in the last 7 days yet.
+                                </div>
+                            ) : null}
+                        </div>
+                    )}
+                </section>
+
+                {/* Planner Section: Campaign Advisor vs Manual Pick & Schedule */}
+                <section className="dashboard-panel p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="inline-flex flex-wrap rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1">
                             <button
@@ -1695,106 +1840,6 @@ export function GrowthAutopilotPage() {
                             </div>
                         </div>
                     ) : null}
-                </section>
-
-                {/* Scheduled Queue & Published Last 7 Days */}
-                <section className="dashboard-panel p-5 sm:p-6">
-                    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                            <h2 className="text-xl font-bold text-[var(--ink)]">
-                                {selectedDateView === "all"
-                                    ? "Your 7-Day Activity"
-                                    : `${weekDays.find((d) => d.iso === selectedDateView)?.label || selectedDateView} Schedule`}
-                            </h2>
-                            <p className="text-sm text-[var(--mid)]">
-                                {automationPaused
-                                    ? "Auto-posting is paused. Resume anytime to let ORVA publish automatically."
-                                    : "Showing upcoming scheduled posts (next 7 days) and recently published posts (last 7 days only)."}
-                            </p>
-                        </div>
-
-                        {/* Clear Status Filter Pills */}
-                        <div className="inline-flex flex-wrap rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
-                            {[
-                                { id: "all", label: `All (${filteredUpcoming.length + filteredPublished.length})` },
-                                { id: "upcoming", label: `Scheduled Ahead (${filteredUpcoming.length})` },
-                                { id: "published", label: `Already Published · 7d (${filteredPublished.length})` },
-                            ].map((tab) => (
-                                <button
-                                    key={tab.id}
-                                    type="button"
-                                    onClick={() => setStatusFilter(tab.id)}
-                                    className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
-                                        statusFilter === tab.id
-                                            ? "bg-[var(--ink)] text-[var(--white)] shadow-sm"
-                                            : "text-[var(--mid)] hover:text-[var(--ink)]"
-                                    }`}
-                                >
-                                    {tab.label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    {loading ? (
-                        <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
-                            <Loader2 className="h-4 w-4 animate-spin" /> Loading calendar...
-                        </div>
-                    ) : (filteredUpcoming.length === 0 && filteredPublished.length === 0) ? (
-                        <EmptyState
-                            icon={CalendarDays}
-                            title="No posts scheduled or published in the last 7 days"
-                            description="Use Campaign Advisor above to launch a 7-day plan in one click, or switch to 'Pick & Schedule Myself' to schedule any Post, Carousel, Story, or Reel."
-                        />
-                    ) : (
-                        <div className="space-y-7">
-                            {/* SECTION 1: UPCOMING SCHEDULED */}
-                            {(statusFilter === "all" || statusFilter === "upcoming") ? (
-                                <div>
-                                    <div className="mb-3 flex items-center justify-between gap-2">
-                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-[var(--accent)]">
-                                            <Clock3 className="h-4 w-4" />
-                                            Scheduled Ahead ({filteredUpcoming.length})
-                                        </h3>
-                                        <span className="text-xs font-semibold text-[var(--mid)]">
-                                            Will auto-post at the highlighted IST time
-                                        </span>
-                                    </div>
-                                    {filteredUpcoming.length > 0 ? (
-                                        <div className="grid gap-3">
-                                            {filteredUpcoming.map((card) => renderScheduleCard(card, false))}
-                                        </div>
-                                    ) : (
-                                        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
-                                            No upcoming posts scheduled for this view yet.
-                                        </div>
-                                    )}
-                                </div>
-                            ) : null}
-
-                            {/* SECTION 2: ALREADY PUBLISHED (LAST 7 DAYS ONLY) */}
-                            {(statusFilter === "all" || statusFilter === "published") && filteredPublished.length > 0 ? (
-                                <div className={statusFilter === "all" ? "border-t border-[var(--border)] pt-6" : ""}>
-                                    <div className="mb-3 flex items-center justify-between gap-2">
-                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-emerald-700">
-                                            <CheckCircle2 className="h-4 w-4" />
-                                            Already Published — Last 7 Days ({filteredPublished.length})
-                                        </h3>
-                                        <span className="text-xs font-semibold text-[var(--mid)]">
-                                            Completed posts older than 7 days clear automatically
-                                        </span>
-                                    </div>
-                                    <div className="grid gap-3">
-                                        {filteredPublished.map((card) => renderScheduleCard(card, true))}
-                                    </div>
-                                </div>
-                            ) : statusFilter === "published" ? (
-                                <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
-                                    No posts have been published in the last 7 days yet.
-                                </div>
-                            ) : null}
-                        </div>
-                    )}
                 </section>
             </DashboardShell>
         </AuthGate>

@@ -615,8 +615,8 @@ export function MarketingContentFlow() {
             const result = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(result.error || "Could not schedule marketing content campaign.");
             setSchedulerResult(result);
-            setMessage({ type: "success", text: result.message || "Marketing content campaign scheduled on your Weekly Calendar!" });
-            router.push("/dashboard?view=growth-autopilot");
+            setMessage({ type: "success", text: result.message || "Marketing content campaign scheduled on your Calendar!" });
+            router.push(`/dashboard?view=growth-autopilot&created=1&count=${completedPosts.length}`);
         } catch (error) {
             setMessage({ type: "error", text: error.message || "Could not schedule marketing content campaign." });
         } finally {
