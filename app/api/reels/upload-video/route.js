@@ -4,7 +4,17 @@ import { getAuthenticatedUser, hasSupabaseServiceRoleKey } from "../../../lib/su
 
 export const runtime = "nodejs";
 
-const allowedVideoTypes = ["video/mp4", "video/quicktime", "video/webm"];
+const allowedVideoTypes = ["video/mp4", "video/quicktime", "video/webm", "video/x-m4v", "video/mpeg"];
+
+function inferVideoContentType(file) {
+    const raw = String(file?.type || "").toLowerCase().trim();
+    if (allowedVideoTypes.includes(raw)) return raw === "video/x-m4v" ? "video/mp4" : raw;
+    const name = String(file?.name || "").toLowerCase();
+    if (name.endsWith(".mp4") || name.endsWith(".m4v")) return "video/mp4";
+    if (name.endsWith(".mov")) return "video/quicktime";
+    if (name.endsWith(".webm")) return "video/webm";
+    return raw;
+}
 
 export async function POST(request) {
     const { user, error } = await getAuthenticatedUser(request);
@@ -25,7 +35,7 @@ export async function POST(request) {
         return NextResponse.json({ error: "Choose an MP4, MOV, or WebM reel video." }, { status: 400 });
     }
 
-    const contentType = file.type || "video/webm";
+    const contentType = inferVideoContentType(file);
     if (!allowedVideoTypes.includes(contentType)) {
         return NextResponse.json({ error: "Upload an MP4, MOV, or WebM video." }, { status: 400 });
     }

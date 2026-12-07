@@ -102,14 +102,14 @@ function withCampaignSchedules(items = [], pace = "daily", existingCount = 0) {
 
 function isVideoFile(file) {
     if (!file) return false;
-    if (String(file.type || "").startsWith("video/")) return true;
-    return /\.(mp4|mov|webm|m4v|mkv)$/i.test(String(file.name || ""));
+    if (String(file.type || "").toLowerCase().startsWith("video/")) return true;
+    return /\.(mp4|mov|webm|m4v|mkv|3gp|avi|mpeg|mpg)$/i.test(String(file.name || ""));
 }
 
 function isImageFile(file) {
     if (!file) return false;
-    if (String(file.type || "").startsWith("image/")) return true;
-    return /\.(jpg|jpeg|png|webp|heic|heif|gif)$/i.test(String(file.name || ""));
+    if (String(file.type || "").toLowerCase().startsWith("image/")) return true;
+    return /\.(jpg|jpeg|jfif|png|webp|heic|heif|avif|gif|bmp)$/i.test(String(file.name || ""));
 }
 
 function cleanTitle(fileName = "", index = 1, isVideo = false) {
@@ -508,15 +508,18 @@ export function MarketingContentFlow() {
     };
 
     const handleFiles = async (event) => {
-        const files = event.target.files;
+        const files = Array.from(event.target.files || []);
         event.target.value = "";
+        if (!files.length) return;
         await ingestFiles(files);
     };
 
     const handleDrop = async (event) => {
         event.preventDefault();
         setIsDragging(false);
-        await ingestFiles(event.dataTransfer?.files);
+        const files = Array.from(event.dataTransfer?.files || []);
+        if (!files.length) return;
+        await ingestFiles(files);
     };
 
     const autoDesignCampaignOrder = (nextPace = campaignPace) => {
