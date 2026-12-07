@@ -250,6 +250,24 @@ function groupCalendarItems(rawItems = []) {
     });
 }
 
+function formatRelativeTimeHint(iso, nowMs) {
+    const ts = new Date(iso || "").getTime();
+    if (!Number.isFinite(ts)) return "";
+    const diffMs = ts - nowMs;
+    if (diffMs <= 0) {
+        const overdueMins = Math.max(1, Math.round(Math.abs(diffMs) / 60000));
+        if (overdueMins < 60) return `Due ${overdueMins}m ago · In posting pipeline`;
+        const overdueHrs = Math.round(overdueMins / 60);
+        return `Due ${overdueHrs}h ago · In posting pipeline`;
+    }
+    const mins = Math.max(1, Math.round(diffMs / 60000));
+    if (mins < 60) return `Posts in ${mins} min${mins === 1 ? "" : "s"}`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 24) return `Posts in ${hrs} hr${hrs === 1 ? "" : "s"}`;
+    const days = Math.round(hrs / 24);
+    return `Posts in ${days} day${days === 1 ? "" : "s"}`;
+}
+
 export function GrowthAutopilotPage() {
     const weekDays = useMemo(() => buildNextSevenDaysIST(), []);
     const [loading, setLoading] = useState(true);
@@ -288,6 +306,12 @@ export function GrowthAutopilotPage() {
     // Guard refs against double submits
     const submitLockRef = useRef(false);
     const campaignLockRef = useRef(false);
+    const autoPublishLockRef = useRef(false);
+    const autoPublishLastRunRef = useRef(0);
+
+    // Live clock & auto-publisher state
+    const [nowMs, setNowMs] = useState(() => Date.now());
+    const [autoPublishing, setAutoPublishing] = useState(false);
 
     // Item-level actions
     const [busyAction, setBusyAction] = useState("");
@@ -352,12 +376,18 @@ export function GrowthAutopilotPage() {
 
     useEffect(() => {
         if (typeof window === "undefined") return;
+        const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+        return () => window.clearInterval(timer);
+    }, []);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
         const params = new URLSearchParams(window.location.search);
         if (params.get("created") === "1") {
             const count = Number(params.get("count") || 0);
             setPlannerOpen(false);
             setSelectedDateView("all");
-            setStatusFilter("upcoming");
+            setStatusFilter("all");
             setMessage({
                 type: "success",
                 text: count > 0
@@ -378,7 +408,28 @@ export function GrowthAutopilotPage() {
 
     const groupedCards = useMemo(() => groupCalendarItems(items), [items]);
 
-    // Separate cleanly into Upcoming Scheduled vs Already Published (Last 7 Days)
+    // Classify cleanly into 3 distinct stages:
+    // 1. IN PIPELINE (due now / currently publishing / needs retry)
+    // 2. SCHEDULED UPCOMING (future IST time)
+    // 3. ALREADY POSTED (published)
+    const isCardInPipeline = useCallback((card) => {
+        if (card.allPublished) return false;
+        if (card.anyFailed) return true;
+        if (card.pendingRows.some((r) => r.status === "approved")) return true;
+        const ts = new Date(card.primary?.scheduled_for || "").getTime();
+        return Number.isFinite(ts) && ts <= nowMs;
+    }, [nowMs]);
+
+    const pipelineCards = useMemo(
+        () => groupedCards.filter((g) => isCardInPipeline(g)),
+        [groupedCards, isCardInPipeline]
+    );
+
+    const scheduledUpcomingCards = useMemo(
+        () => groupedCards.filter((g) => !g.allPublished && !isCardInPipeline(g)),
+        [groupedCards, isCardInPipeline]
+    );
+
     const upcomingCards = useMemo(
         () => groupedCards.filter((g) => !g.allPublished),
         [groupedCards]
@@ -391,6 +442,52 @@ export function GrowthAutopilotPage() {
         [groupedCards]
     );
 
+    // Count items ready to auto-publish right now (scheduled & due, not already failed)
+    const readyDueCount = useMemo(
+        () => items.filter((item) => {
+            if (item.status !== "scheduled" || item.automation_paused) return false;
+            const ts = new Date(item.scheduled_for || "").getTime();
+            return Number.isFinite(ts) && ts <= nowMs;
+        }).length,
+        [items, nowMs]
+    );
+
+    // Automatically trigger due pipeline items while Calendar is open (never double-fires; 5-min GitHub Actions cron handles background when closed)
+    useEffect(() => {
+        if (loading || automationPaused || readyDueCount <= 0) return;
+        if (autoPublishLockRef.current) return;
+        if (Date.now() - autoPublishLastRunRef.current < 45000) return;
+
+        autoPublishLockRef.current = true;
+        autoPublishLastRunRef.current = Date.now();
+        setAutoPublishing(true);
+
+        (async () => {
+            try {
+                const token = await getAuthToken();
+                const response = await fetch("/api/growth-autopilot", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({ action: "publish_due" }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (response.ok) {
+                    if (data.publishedCount > 0 && !data.failedCount) {
+                        setMessage({ type: "success", text: data.message });
+                    } else if (data.failedCount > 0) {
+                        setMessage({ type: "warning", text: data.message });
+                    }
+                    await loadCalendar();
+                }
+            } catch {
+                // Silent retry on next cycle
+            } finally {
+                autoPublishLockRef.current = false;
+                setAutoPublishing(false);
+            }
+        })();
+    }, [loading, automationPaused, readyDueCount, loadCalendar]);
+
     const dayCounts = useMemo(() => {
         const counts = {};
         weekDays.forEach((d) => { counts[d.iso] = 0; });
@@ -401,10 +498,15 @@ export function GrowthAutopilotPage() {
         return counts;
     }, [upcomingCards, weekDays]);
 
-    const filteredUpcoming = useMemo(() => {
-        if (selectedDateView === "all") return upcomingCards;
-        return upcomingCards.filter((card) => stableDateKey(card.primary.scheduled_for) === selectedDateView);
-    }, [upcomingCards, selectedDateView]);
+    const filteredPipeline = useMemo(() => {
+        if (selectedDateView === "all") return pipelineCards;
+        return pipelineCards.filter((card) => stableDateKey(card.primary.scheduled_for) === selectedDateView);
+    }, [pipelineCards, selectedDateView]);
+
+    const filteredScheduled = useMemo(() => {
+        if (selectedDateView === "all") return scheduledUpcomingCards;
+        return scheduledUpcomingCards.filter((card) => stableDateKey(card.primary.scheduled_for) === selectedDateView);
+    }, [scheduledUpcomingCards, selectedDateView]);
 
     const filteredPublished = useMemo(() => {
         if (selectedDateView === "all") return publishedCards;
@@ -414,14 +516,15 @@ export function GrowthAutopilotPage() {
     }, [publishedCards, selectedDateView]);
 
     const stats = useMemo(() => {
-        const scheduledCount = upcomingCards.length;
+        const pipelineCount = pipelineCards.length;
+        const scheduledCount = scheduledUpcomingCards.length;
         const publishedCount = publishedCards.length;
         const uniqueUpcomingDays = new Set(
             upcomingCards.map((card) => stableDateKey(card.primary.scheduled_for)).filter(Boolean)
         );
         const daysPlanned = uniqueUpcomingDays.size;
-        return { scheduledCount, publishedCount, daysPlanned };
-    }, [upcomingCards, publishedCards.length]);
+        return { pipelineCount, scheduledCount, publishedCount, daysPlanned };
+    }, [pipelineCards.length, scheduledUpcomingCards.length, upcomingCards, publishedCards.length]);
 
     // --- Campaign Advisor helpers ---
     const regenerateAdvisor = () => {
@@ -774,7 +877,10 @@ export function GrowthAutopilotPage() {
                 setMessage({ type: "error", text: data.error || "Could not update calendar." });
                 return;
             }
-            setMessage({ type: "success", text: data.message || "Updated!" });
+            setMessage({
+                type: data.failedCount > 0 ? "warning" : "success",
+                text: data.message || "Updated!",
+            });
             setRescheduleKey("");
             await loadCalendar();
         } finally {
@@ -792,21 +898,30 @@ export function GrowthAutopilotPage() {
     const selectedDayLabel = weekDays.find((d) => d.iso === scheduleDay)?.label || "Selected Day";
     const enabledAdvisorCount = advisorSlots.filter((s) => s.enabled).length;
 
-    const renderScheduleCard = (card, isPublishedSection = false) => {
+    const renderScheduleCard = (card, stage = "scheduled") => {
+        const isPublishedSection = stage === "published";
+        const isPipelineSection = stage === "pipeline";
         const item = card.primary;
         const fmt = item.format || "post";
         const isEditingTime = rescheduleKey === card.key;
         const failedRows = card.rows.filter((r) => r.status === "failed");
+        const isInFlight = !isPublishedSection && (
+            card.pendingRows.some((r) => r.status === "approved") ||
+            (isPipelineSection && !card.anyFailed && (autoPublishing || busyAction === "publish-due" || busyAction === `publish:${card.key}`))
+        );
+        const timeHint = !isPublishedSection ? formatRelativeTimeHint(item.scheduled_for, nowMs) : "";
 
         return (
             <article
                 key={card.key}
                 className={`interactive-tile flex flex-col gap-4 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${
                     isPublishedSection
-                        ? "border-emerald-200 border-l-4 border-l-emerald-500 bg-emerald-50/35"
+                        ? "border-emerald-300 border-l-4 border-l-emerald-500 bg-emerald-50/45"
                         : card.anyFailed
-                            ? "border-red-200 border-l-4 border-l-red-500 bg-red-50/20"
-                            : "border-blue-200/80 border-l-4 border-l-[var(--accent)] bg-[var(--white)]"
+                            ? "border-red-300 border-l-4 border-l-red-500 bg-red-50/30"
+                            : isPipelineSection
+                                ? "border-amber-300 border-l-4 border-l-amber-500 bg-amber-50/45"
+                                : "border-blue-200/80 border-l-4 border-l-[var(--accent)] bg-[var(--white)]"
                 }`}
             >
                 <div className="flex min-w-0 items-start gap-3.5">
@@ -840,11 +955,21 @@ export function GrowthAutopilotPage() {
                             {isPublishedSection ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
                                     <CheckCircle2 className="h-3 w-3" />
-                                    ALREADY PUBLISHED
+                                    ALREADY POSTED
                                 </span>
                             ) : card.anyFailed ? (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white">
-                                    Needs Retry
+                                <span className="inline-flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+                                    FAILED · NEEDS RETRY
+                                </span>
+                            ) : isInFlight ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                    PUBLISHING NOW...
+                                </span>
+                            ) : isPipelineSection ? (
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
+                                    <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+                                    IN PIPELINE · DUE NOW
                                 </span>
                             ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
@@ -863,6 +988,7 @@ export function GrowthAutopilotPage() {
                                 const chName = row.channel === "facebook_page" ? "Facebook Page" : "Instagram";
                                 const isRowPublished = row.status === "published";
                                 const isRowFailed = row.status === "failed";
+                                const isRowPublishing = row.status === "approved";
                                 return (
                                     <span
                                         key={row.id}
@@ -871,15 +997,15 @@ export function GrowthAutopilotPage() {
                                                 ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                                                 : isRowFailed
                                                     ? "border-red-300 bg-red-50 text-red-700"
-                                                    : "border-purple-200 bg-purple-50 text-purple-800"
+                                                    : isPipelineSection
+                                                        ? "border-amber-300 bg-amber-50 text-amber-900"
+                                                        : "border-purple-200 bg-purple-50 text-purple-800"
                                         }`}
                                     >
                                         {chName}
-                                        {card.rows.length > 1 ? (
-                                            <span className="opacity-80">
-                                                · {isRowPublished ? "Published ✓" : isRowFailed ? "Failed" : "Scheduled"}
-                                            </span>
-                                        ) : null}
+                                        <span className="opacity-85">
+                                            · {isRowPublished ? "Posted ✓" : isRowFailed ? "Failed" : isRowPublishing ? "Posting..." : isPipelineSection ? "In Pipeline" : "Scheduled"}
+                                        </span>
                                     </span>
                                 );
                             })}
@@ -891,20 +1017,25 @@ export function GrowthAutopilotPage() {
                         ) : null}
 
                         {/* Highlighted clear date & 12-hour IST time banner */}
-                        <div className={`mt-1.5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                        <div className={`mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${
                             isPublishedSection
-                                ? "bg-emerald-100/80 text-emerald-900"
-                                : "bg-blue-50 text-blue-900"
+                                ? "bg-emerald-100/90 text-emerald-900"
+                                : card.anyFailed
+                                    ? "bg-red-100/80 text-red-900"
+                                    : isPipelineSection
+                                        ? "bg-amber-100/90 text-amber-950"
+                                        : "bg-blue-50 text-blue-900"
                         }`}>
                             {isPublishedSection ? (
                                 <>
                                     <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                                    Already published on {formatStableDateTime(card.latestPublishedAt || item.scheduled_for)}
+                                    Posted on {formatStableDateTime(card.latestPublishedAt || item.scheduled_for)}
                                 </>
                             ) : (
                                 <>
-                                    <CalendarDays className="h-3.5 w-3.5 text-[var(--accent)]" />
-                                    Scheduled for {formatStableDateTime(item.scheduled_for)}
+                                    <CalendarDays className={`h-3.5 w-3.5 ${card.anyFailed ? "text-red-600" : isPipelineSection ? "text-amber-600" : "text-[var(--accent)]"}`} />
+                                    <span>Scheduled for {formatStableDateTime(item.scheduled_for)}</span>
+                                    {timeHint ? <span className="opacity-75">· {timeHint}</span> : null}
                                 </>
                             )}
                         </div>
@@ -1022,12 +1153,34 @@ export function GrowthAutopilotPage() {
             >
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
 
-                {/* Overview Stats */}
-                <section className="mb-6 grid gap-4 sm:grid-cols-3">
-                    <StatCard label="Scheduled Ahead" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
+                {/* Overview Stats — 3-stage pipeline clarity */}
+                <section className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <StatCard label="In Pipeline (Due Now)" value={stats.pipelineCount} icon={Rocket} accent="bg-amber-500" />
+                    <StatCard label="Scheduled (Upcoming)" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
+                    <StatCard label="Already Posted (7d)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
                     <StatCard label="Days Scheduled" value={stats.daysPlanned} icon={Clock3} accent="bg-indigo-500" />
-                    <StatCard label="Published (Last 7 Days)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
                 </section>
+
+                {/* Live Connection Health Warning when a scheduled platform isn't connected */}
+                {!loading && upcomingCards.length > 0 && (!igConnected || !fbConnected) ? (
+                    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950">
+                        <div>
+                            <p className="font-extrabold">
+                                {!igConnected && !fbConnected
+                                    ? "Connect Instagram & Facebook Page so your pipeline can auto-post"
+                                    : !igConnected
+                                        ? "Instagram is not connected yet — Facebook will post, Instagram items will wait/fail"
+                                        : "Facebook Page is not connected yet — Instagram will post, Facebook items will wait/fail"}
+                            </p>
+                            <p className="mt-0.5 text-xs text-amber-900/85">
+                                ORVA automatically checks and publishes due posts every 5 minutes, 24/7. Make sure your Meta pages are connected.
+                            </p>
+                        </div>
+                        <Link href="/dashboard/connections" className="btn-liquid btn-sm shrink-0">
+                            Check Connections →
+                        </Link>
+                    </section>
+                ) : null}
 
                 {/* 7-Day Visual Calendar Strip */}
                 <section className="dashboard-panel mb-6 p-4 sm:p-5">
@@ -1114,28 +1267,31 @@ export function GrowthAutopilotPage() {
                     </div>
                 </section>
 
-                {/* Scheduled Queue & Published Last 7 Days (always visible first so scheduled campaigns are immediately on screen) */}
+                {/* 3-Stage Campaign Pipeline: In Pipeline -> Scheduled -> Already Posted */}
                 <section className="dashboard-panel mb-6 p-5 sm:p-6">
                     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h2 className="text-xl font-bold text-[var(--ink)]">
                                 {selectedDateView === "all"
-                                    ? "Your Scheduled Campaign & Activity"
+                                    ? "Your Posting Pipeline & Schedule"
                                     : `${weekDays.find((d) => d.iso === selectedDateView)?.label || selectedDateView} Schedule`}
                             </h2>
                             <p className="text-sm text-[var(--mid)]">
                                 {automationPaused
                                     ? "Auto-posting is paused. Resume anytime to let ORVA publish automatically."
-                                    : "Showing all upcoming scheduled posts & reels (including Marketing Content campaigns) and recently published posts."}
+                                    : autoPublishing
+                                        ? "Publishing due posts from your pipeline right now..."
+                                        : "Clearly separated into In Pipeline (due now), Scheduled (upcoming), and Already Posted. Auto-posts every 5 minutes."}
                             </p>
                         </div>
 
-                        {/* Clear Status Filter Pills */}
+                        {/* Clear 3-Stage Status Filter Pills */}
                         <div className="inline-flex flex-wrap rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
                             {[
-                                { id: "all", label: `All (${filteredUpcoming.length + filteredPublished.length})` },
-                                { id: "upcoming", label: `Scheduled Ahead (${filteredUpcoming.length})` },
-                                { id: "published", label: `Already Published · 7d (${filteredPublished.length})` },
+                                { id: "all", label: `All (${filteredPipeline.length + filteredScheduled.length + filteredPublished.length})` },
+                                { id: "pipeline", label: `In Pipeline (${filteredPipeline.length})` },
+                                { id: "upcoming", label: `Scheduled (${filteredScheduled.length})` },
+                                { id: "published", label: `Already Posted (${filteredPublished.length})` },
                             ].map((tab) => (
                                 <button
                                     key={tab.id}
@@ -1143,7 +1299,11 @@ export function GrowthAutopilotPage() {
                                     onClick={() => setStatusFilter(tab.id)}
                                     className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
                                         statusFilter === tab.id
-                                            ? "bg-[var(--ink)] text-[var(--white)] shadow-sm"
+                                            ? tab.id === "pipeline"
+                                                ? "bg-amber-500 text-white shadow-sm"
+                                                : tab.id === "published"
+                                                    ? "bg-emerald-600 text-white shadow-sm"
+                                                    : "bg-[var(--ink)] text-[var(--white)] shadow-sm"
                                             : "text-[var(--mid)] hover:text-[var(--ink)]"
                                     }`}
                                 >
@@ -1157,7 +1317,7 @@ export function GrowthAutopilotPage() {
                         <div className="flex items-center gap-2 py-10 text-sm text-[var(--mid)]">
                             <Loader2 className="h-4 w-4 animate-spin" /> Loading calendar...
                         </div>
-                    ) : (filteredUpcoming.length === 0 && filteredPublished.length === 0) ? (
+                    ) : (filteredPipeline.length === 0 && filteredScheduled.length === 0 && filteredPublished.length === 0) ? (
                         <EmptyState
                             icon={CalendarDays}
                             title="No posts scheduled yet"
@@ -1170,44 +1330,83 @@ export function GrowthAutopilotPage() {
                         />
                     ) : (
                         <div className="space-y-7">
-                            {/* SECTION 1: UPCOMING SCHEDULED */}
-                            {(statusFilter === "all" || statusFilter === "upcoming") ? (
-                                <div>
-                                    <div className="mb-3 flex items-center justify-between gap-2">
-                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-[var(--accent)]">
-                                            <Clock3 className="h-4 w-4" />
-                                            Scheduled Ahead ({filteredUpcoming.length})
+                            {/* STAGE 1: IN PIPELINE FOR POSTING (DUE NOW / PUBLISHING / NEEDS RETRY) */}
+                            {(statusFilter === "all" || statusFilter === "pipeline") && (filteredPipeline.length > 0 || statusFilter === "pipeline") ? (
+                                <div className="rounded-2xl border border-amber-200 bg-amber-50/35 p-4">
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-amber-800">
+                                            <Rocket className="h-4 w-4 text-amber-600" />
+                                            In Pipeline for Posting ({filteredPipeline.length})
                                         </h3>
-                                        <span className="text-xs font-semibold text-[var(--mid)]">
-                                            Will auto-post at the highlighted IST time
-                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-semibold text-amber-900/80">
+                                                {autoPublishing ? "Auto-publishing now..." : "Due now — auto-posts every 5 mins"}
+                                            </span>
+                                            {filteredPipeline.length > 0 ? (
+                                                <button
+                                                    type="button"
+                                                    disabled={Boolean(busyAction) || autoPublishing}
+                                                    onClick={() => runCalendarAction({ action: "publish_due" }, "publish-due")}
+                                                    className="btn-liquid btn-sm"
+                                                >
+                                                    {(busyAction === "publish-due" || autoPublishing)
+                                                        ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                        : <Send className="h-3.5 w-3.5" />}
+                                                    Post Pipeline Now
+                                                </button>
+                                            ) : null}
+                                        </div>
                                     </div>
-                                    {filteredUpcoming.length > 0 ? (
+                                    {filteredPipeline.length > 0 ? (
                                         <div className="grid gap-3">
-                                            {filteredUpcoming.map((card) => renderScheduleCard(card, false))}
+                                            {filteredPipeline.map((card) => renderScheduleCard(card, "pipeline"))}
                                         </div>
                                     ) : (
-                                        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
-                                            No upcoming posts scheduled for this view yet.
+                                        <div className="rounded-xl border border-dashed border-amber-200 bg-white/70 p-4 text-center text-sm text-[var(--mid)]">
+                                            All due posts are cleared — nothing waiting in the pipeline right now!
                                         </div>
                                     )}
                                 </div>
                             ) : null}
 
-                            {/* SECTION 2: ALREADY PUBLISHED (LAST 7 DAYS ONLY) */}
-                            {(statusFilter === "all" || statusFilter === "published") && filteredPublished.length > 0 ? (
-                                <div className={statusFilter === "all" ? "border-t border-[var(--border)] pt-6" : ""}>
-                                    <div className="mb-3 flex items-center justify-between gap-2">
-                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-emerald-700">
-                                            <CheckCircle2 className="h-4 w-4" />
-                                            Already Published — Last 7 Days ({filteredPublished.length})
+                            {/* STAGE 2: SCHEDULED UPCOMING */}
+                            {(statusFilter === "all" || statusFilter === "upcoming") ? (
+                                <div className={statusFilter === "all" && filteredPipeline.length > 0 ? "border-t border-[var(--border)] pt-6" : ""}>
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-[var(--accent)]">
+                                            <Clock3 className="h-4 w-4" />
+                                            Scheduled Upcoming ({filteredScheduled.length})
                                         </h3>
                                         <span className="text-xs font-semibold text-[var(--mid)]">
-                                            Completed posts older than 7 days clear automatically
+                                            Queued for future IST dates &amp; times
+                                        </span>
+                                    </div>
+                                    {filteredScheduled.length > 0 ? (
+                                        <div className="grid gap-3">
+                                            {filteredScheduled.map((card) => renderScheduleCard(card, "scheduled"))}
+                                        </div>
+                                    ) : (
+                                        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-5 text-center text-sm text-[var(--mid)]">
+                                            No future posts scheduled for this view yet.
+                                        </div>
+                                    )}
+                                </div>
+                            ) : null}
+
+                            {/* STAGE 3: ALREADY POSTED (LAST 7 DAYS) */}
+                            {(statusFilter === "all" || statusFilter === "published") && filteredPublished.length > 0 ? (
+                                <div className={statusFilter === "all" ? "border-t border-[var(--border)] pt-6" : ""}>
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                        <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-emerald-700">
+                                            <CheckCircle2 className="h-4 w-4" />
+                                            Already Posted — Last 7 Days ({filteredPublished.length})
+                                        </h3>
+                                        <span className="text-xs font-semibold text-[var(--mid)]">
+                                            Live on your connected Instagram &amp; Facebook pages
                                         </span>
                                     </div>
                                     <div className="grid gap-3">
-                                        {filteredPublished.map((card) => renderScheduleCard(card, true))}
+                                        {filteredPublished.map((card) => renderScheduleCard(card, "published"))}
                                     </div>
                                 </div>
                             ) : statusFilter === "published" ? (

@@ -13,6 +13,9 @@ import {
 import { createSupabaseServiceRole, getAuthenticatedUser, hasSupabaseServiceRoleKey } from "../../lib/supabaseServer";
 import { nowISTISOString } from "../../lib/istDate";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const allowedActions = new Set([
     "generate",
     "schedule_custom",
@@ -429,16 +432,23 @@ export async function POST(request) {
             const access = await requireActiveSubscription(user.id);
             if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status || 403 });
             const [gaDue, ciDue] = await Promise.all([
-                publishDueGrowthAutopilotItems(supabase, 10, user.id),
-                publishDueCampaignItems(supabase, { clientId: user.id, limit: 10 }).catch(() => []),
+                publishDueGrowthAutopilotItems(supabase, 6, user.id),
+                publishDueCampaignItems(supabase, { clientId: user.id, limit: 6 }).catch(() => []),
             ]);
             const dueResults = [...gaDue, ...ciDue];
             const publishedCount = dueResults.filter((r) => r.status === "published").length;
-            const failedCount = dueResults.filter((r) => r.status === "failed").length;
+            const failedItems = dueResults.filter((r) => r.status === "failed");
+            const firstErr = failedItems[0]?.error ? ` Reason: ${failedItems[0].error}` : "";
             return NextResponse.json({
+                publishedCount,
+                failedCount: failedItems.length,
                 message: dueResults.length
-                    ? `Checked due posts: ${publishedCount} published${failedCount ? `, ${failedCount} failed` : ""}.`
-                    : "No posts are due right now — upcoming posts will publish automatically at their scheduled time.",
+                    ? publishedCount && failedItems.length
+                        ? `Published ${publishedCount} post(s); ${failedItems.length} failed.${firstErr}`
+                        : publishedCount
+                            ? `Published ${publishedCount} due post${publishedCount === 1 ? "" : "s"} successfully!`
+                            : `${failedItems.length} due post${failedItems.length === 1 ? "" : "s"} could not publish.${firstErr}`
+                    : "No posts are due right now — upcoming posts will publish automatically at their scheduled IST time.",
                 results: dueResults,
             });
         }

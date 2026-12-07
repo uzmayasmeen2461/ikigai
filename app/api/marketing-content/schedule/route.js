@@ -6,6 +6,9 @@ import { uploadProductImageIfNeeded } from "../../../lib/productImageStorage";
 import { requireActiveSubscription } from "../../../lib/onboarding";
 import { campaignsSetupError, isCampaignSchemaError, requireCampaignRequest } from "../../campaigns/_shared";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const POST_INTERVAL_MINUTES = 30;
 
 function datetimeLocalToIST(value = "") {

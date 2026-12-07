@@ -1,0 +1,38 @@
+name: ORVA Auto-Publish Scheduled Posts
+
+on:
+  schedule:
+    # Runs every 5 minutes, 24/7, to auto-publish due Instagram & Facebook posts and reels
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: orva-auto-publish
+  cancel-in-progress: false
+
+jobs:
+  publish-due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger ORVA Auto-Publisher
+        env:
+          SITE_URL: ${{ vars.ORVA_SITE_URL || 'https://www.orva.digital' }}
+          AUTOMATION_SECRET: ${{ secrets.AUTOMATION_SECRET }}
+        run: |
+          URL="${SITE_URL%/}/api/automation/run"
+          echo "Triggering auto-publisher at $URL"
+          if [ -n "$AUTOMATION_SECRET" ]; then
+            RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST \
+              -H "Authorization: Bearer $AUTOMATION_SECRET" \
+              -H "x-automation-secret: $AUTOMATION_SECRET" \
+              "$URL")
+          else
+            RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "$URL")
+          fi
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
+          BODY=$(echo "$RESPONSE" | sed '$d')
+          echo "HTTP $HTTP_CODE: $BODY"
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            exit 1
+          fi

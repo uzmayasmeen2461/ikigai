@@ -24,6 +24,16 @@ export async function publishDueCampaignItems(supabase, options = 10) {
 
     const results = [];
     for (const item of items || []) {
+        // Atomically claim the scheduled row so concurrent cron + browser ticks never double-post
+        const { data: claimed } = await supabase
+            .from("campaign_items")
+            .update({ status: "approved", updated_at: nowISTISOString() })
+            .eq("id", item.id)
+            .eq("status", "scheduled")
+            .select("id")
+            .maybeSingle();
+        if (!claimed) continue;
+
         try {
             const updated = await publishCampaignItem({ supabase, item, userId: item.client_id });
             results.push({ id: item.id, status: "published", item: updated });

@@ -5,6 +5,7 @@ import { publishDueGrowthAutopilotItems } from "../../../lib/growthAutopilotPubl
 import { createSupabaseAdmin } from "../../../lib/supabaseServer";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 function isAuthorizedAutomationRequest(request) {
     const expectedSecrets = [process.env.AUTOMATION_SECRET, process.env.CRON_SECRET].filter(Boolean);
@@ -23,8 +24,8 @@ async function runAutomation(request) {
     const [slaUpdates, autoApproved, growthAutopilot, campaignItems] = await Promise.all([
         refreshSlaStatuses(supabase),
         autoApproveStaleSubmissions(supabase),
-        publishDueGrowthAutopilotItems(supabase),
-        publishDueCampaignItems(supabase),
+        publishDueGrowthAutopilotItems(supabase, 6),
+        publishDueCampaignItems(supabase, { limit: 6 }),
     ]);
 
     return NextResponse.json({

@@ -206,6 +206,16 @@ export async function publishDueGrowthAutopilotItems(supabase, limit = 10, filte
 
     const results = [];
     for (const item of items || []) {
+        // Atomically claim the scheduled row so concurrent cron + browser ticks never double-post
+        const { data: claimed } = await supabase
+            .from("growth_autopilot_items")
+            .update({ status: "approved", updated_at: nowISTISOString() })
+            .eq("id", item.id)
+            .eq("status", "scheduled")
+            .select("id")
+            .maybeSingle();
+        if (!claimed) continue;
+
         try {
             const updated = await publishGrowthAutopilotItem({ supabase, userId: item.user_id, item });
             results.push({ id: item.id, status: "published", item: updated });
