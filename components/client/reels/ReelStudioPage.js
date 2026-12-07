@@ -23,6 +23,7 @@ import { productName } from "../../../app/lib/inventory";
 import { formatINR } from "../../../app/lib/pricing";
 import { reelMusicLibrary, reelTemplates } from "../../../app/lib/reels";
 import { getAuthToken } from "../../../app/lib/supabase";
+import { uploadVideoFileDirect } from "../../../app/lib/uploadMediaClient";
 import { AuthGate } from "../../AuthGate";
 import { DashboardShell } from "../../DashboardShell";
 import { EmptyState, FeedbackMessage } from "../../DashboardUI";
@@ -837,23 +838,13 @@ export function ReelStudioPage() {
         setMessage({ type: "", text: "" });
         try {
             const token = await getAuthToken();
-            const formData = new FormData();
-            formData.append("file", file);
-            formData.append("label", file.name);
-            const response = await fetch("/api/reels/upload-video", {
-                method: "POST",
-                headers: { Authorization: `Bearer ${token}` },
-                body: formData,
-            });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.url) {
-                setMessage({ type: "error", text: result.error || "Could not upload video." });
-                return;
-            }
+            const result = await uploadVideoFileDirect(file, { label: file.name, token });
             setUploadedVideoUrl(result.url);
             setFinalVideoUrl(result.url);
             setSourceMode("video");
             setMessage({ type: "success", text: "Video uploaded! Ready for Step 2." });
+        } catch (err) {
+            setMessage({ type: "error", text: err?.message || "Could not upload video." });
         } finally {
             setUploadingVideo(false);
         }
@@ -943,25 +934,17 @@ export function ReelStudioPage() {
 
             setRenderProgress(97);
             const token = await getAuthToken();
-            const formData = new FormData();
-            formData.append("file", new File([blob], `orva-reel-${Date.now()}.webm`, { type: "video/webm" }));
-            formData.append("label", activeTemplate.id);
+            const videoFile = new File([blob], `orva-reel-${Date.now()}.webm`, { type: "video/webm" });
 
-            const uploadRes = await fetch("/api/reels/upload-video", {
-                method: "POST",
-                headers: { Authorization: `Bearer ${token}` },
-                body: formData,
-            });
-            const uploadData = await uploadRes.json().catch(() => ({}));
-
-            if (!uploadRes.ok || !uploadData.url) {
+            try {
+                const uploadData = await uploadVideoFileDirect(videoFile, { label: activeTemplate.id, token });
+                setFinalVideoUrl(uploadData.url);
+                setMessage({ type: "success", text: "Your Reel is generated and ready to publish!" });
+            } catch (uploadErr) {
                 // Still allow local preview & download if upload fails
                 const localUrl = URL.createObjectURL(blob);
                 setFinalVideoUrl(localUrl);
-                setMessage({ type: "warning", text: uploadData.error || "Reel generated locally for download. Upload failed for direct publishing." });
-            } else {
-                setFinalVideoUrl(uploadData.url);
-                setMessage({ type: "success", text: "Your Reel is generated and ready to publish!" });
+                setMessage({ type: "warning", text: uploadErr?.message || "Reel generated locally for download. Upload failed for direct publishing." });
             }
 
             setRenderProgress(100);

@@ -22,6 +22,7 @@ import { productName } from "../../app/lib/inventory";
 import { formatINR } from "../../app/lib/pricing";
 import { reelMusicLibrary } from "../../app/lib/reels";
 import { getAuthToken } from "../../app/lib/supabase";
+import { uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage } from "../DashboardUI";
@@ -430,18 +431,9 @@ export function StoryStudioPage() {
 
     const uploadVideoBlobToStorage = async (blob, label) => {
         const token = await getAuthToken();
-        const formData = new FormData();
         const fileObj = blob instanceof File ? blob : new File([blob], `orva-story-${Date.now()}.webm`, { type: "video/webm" });
-        formData.append("file", fileObj);
-        formData.append("label", label || "orva-story");
-        const res = await fetch("/api/reels/upload-video", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
-            body: formData,
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.url) throw new Error(data.error || "Could not upload Story video.");
-        return data.url;
+        const result = await uploadVideoFileDirect(fileObj, { label: label || "orva-story", token });
+        return result.url;
     };
 
     const goToStep3 = async () => {

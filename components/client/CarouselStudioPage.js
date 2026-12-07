@@ -26,6 +26,7 @@ import {
 import { productName } from "../../app/lib/inventory";
 import { formatINR } from "../../app/lib/pricing";
 import { getAuthToken } from "../../app/lib/supabase";
+import { uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage } from "../DashboardUI";
@@ -639,20 +640,13 @@ export function CarouselStudioPage() {
                     const blob = await renderMusicalCarouselVideoBlob(rendered, musicUrl, activeRatio, setRenderProgress);
                     const token = await getAuthToken();
                     const ext = blob.type.includes("mp4") ? "mp4" : "webm";
-                    const formData = new FormData();
-                    formData.append("file", new File([blob], `orva-carousel-music.${ext}`, { type: blob.type || "video/webm" }));
-                    formData.append("label", "musical-carousel");
-                    const upRes = await fetch("/api/reels/upload-video", {
-                        method: "POST",
-                        headers: { Authorization: `Bearer ${token}` },
-                        body: formData,
-                    });
-                    const upData = await upRes.json().catch(() => ({}));
-                    if (upRes.ok && upData.url) {
+                    const videoFile = new File([blob], `orva-carousel-music.${ext}`, { type: blob.type || "video/webm" });
+                    try {
+                        const upData = await uploadVideoFileDirect(videoFile, { label: "musical-carousel", token });
                         setMusicalVideoUrl(upData.url);
-                    } else {
+                    } catch (upErr) {
                         setMusicalVideoUrl(URL.createObjectURL(blob));
-                        setMessage({ type: "warning", text: upData.error || "Video preview ready — you can also publish as static photo slides." });
+                        setMessage({ type: "warning", text: upErr?.message || "Video preview ready — you can also publish as static photo slides." });
                     }
                 } catch {
                     setMessage({ type: "warning", text: "Could not render audio video in this browser — your HD photo slides are ready to publish!" });

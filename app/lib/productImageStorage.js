@@ -66,25 +66,107 @@ async function ensureBucket(supabase, bucket) {
 }
 
 async function ensureVideoBucket(supabase, bucket) {
+    const allowedMimeTypes = ["video/mp4", "video/quicktime", "video/webm"];
     const { data } = await supabase.storage.getBucket(bucket);
     if (data?.id || data?.name) {
-        await supabase.storage.updateBucket(bucket, {
+        // Best-effort update: Supabase Free tier caps fileSizeLimit at 50MB, so never fail if bucket already exists.
+        const { error: updErr } = await supabase.storage.updateBucket(bucket, {
             public: true,
-            fileSizeLimit: maxProductVideoBytes,
-            allowedMimeTypes: ["video/mp4", "video/quicktime", "video/webm"],
+            fileSizeLimit: 50 * 1024 * 1024,
+            allowedMimeTypes,
         });
+        if (updErr) {
+            await supabase.storage.updateBucket(bucket, { public: true }).catch(() => null);
+        }
         return;
     }
 
-    const { error } = await supabase.storage.createBucket(bucket, {
+    let { error } = await supabase.storage.createBucket(bucket, {
         public: true,
-        fileSizeLimit: maxProductVideoBytes,
-        allowedMimeTypes: ["video/mp4", "video/quicktime", "video/webm"],
+        fileSizeLimit: 50 * 1024 * 1024,
+        allowedMimeTypes,
     });
+
+    if (error && !String(error.message || "").toLowerCase().includes("already exists")) {
+        const retry = await supabase.storage.createBucket(bucket, { public: true });
+        error = retry.error;
+    }
 
     if (error && !String(error.message || "").toLowerCase().includes("already exists")) {
         throw error;
     }
+}
+
+export async function createSignedVideoUpload({ contentType = "video/mp4", userId, productId = "", label = "reel" } = {}) {
+    if (!hasSupabaseServiceRoleKey()) {
+        throw new Error("SUPABASE_SERVICE_ROLE_KEY is required to sign video uploads.");
+    }
+
+    const supabase = createSupabaseServiceRole();
+    const bucket = videoBucketName();
+    await ensureVideoBucket(supabase, bucket);
+
+    const safeLabel = String(label || "reel").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "reel";
+    const extension = extensionFromMime(contentType);
+    const objectPath = [
+        userId || "public",
+        productId || randomUUID(),
+        `${safeLabel}-${Date.now()}.${extension}`,
+    ].join("/");
+
+    const { data: signed, error } = await supabase.storage
+        .from(bucket)
+        .createSignedUploadUrl(objectPath, { upsert: true });
+
+    if (error || !signed?.signedUrl) {
+        throw new Error(error?.message || "Could not create signed video upload URL.");
+    }
+
+    const { data: pub } = supabase.storage.from(bucket).getPublicUrl(objectPath);
+    return {
+        bucket,
+        path: signed.path || objectPath,
+        token: signed.token,
+        signedUrl: signed.signedUrl,
+        publicUrl: pub.publicUrl,
+        contentType,
+    };
+}
+
+export async function createSignedImageUpload({ contentType = "image/jpeg", userId, productId = "", label = "marketing" } = {}) {
+    if (!hasSupabaseServiceRoleKey()) {
+        throw new Error("SUPABASE_SERVICE_ROLE_KEY is required to sign image uploads.");
+    }
+
+    const supabase = createSupabaseServiceRole();
+    const bucket = bucketName();
+    await ensureBucket(supabase, bucket);
+
+    const safeLabel = String(label || "marketing").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "marketing";
+    const extension = extensionFromMime(contentType);
+    const objectPath = [
+        userId || "public",
+        productId || randomUUID(),
+        `${safeLabel}-${Date.now()}.${extension}`,
+    ].join("/");
+
+    const { data: signed, error } = await supabase.storage
+        .from(bucket)
+        .createSignedUploadUrl(objectPath, { upsert: true });
+
+    if (error || !signed?.signedUrl) {
+        throw new Error(error?.message || "Could not create signed image upload URL.");
+    }
+
+    const { data: pub } = supabase.storage.from(bucket).getPublicUrl(objectPath);
+    return {
+        bucket,
+        path: signed.path || objectPath,
+        token: signed.token,
+        signedUrl: signed.signedUrl,
+        publicUrl: pub.publicUrl,
+        contentType,
+    };
 }
 
 async function ensureAudioBucket(supabase, bucket) {

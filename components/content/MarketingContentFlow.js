@@ -11,6 +11,7 @@ import {
     Link2,
     Loader2,
     Megaphone,
+    RefreshCw,
     Send,
     Sparkles,
     Trash2,
@@ -18,6 +19,7 @@ import {
     Wand2,
 } from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
+import { compressImageFileToDataUrl, uploadImageDataUrlDirect, uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage, SectionHeading } from "../DashboardUI";
@@ -200,15 +202,6 @@ function createMarketingCopy(title = "Your Business", index = 0, isVideo = false
     };
 }
 
-function readImageAsDataUrl(file) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ""));
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-    });
-}
-
 function extractVideoThumbnail(file) {
     return new Promise((resolve) => {
         try {
@@ -298,7 +291,7 @@ async function fileToContentItem(file, index, pace = "daily") {
         };
     }
 
-    const dataUrl = await readImageAsDataUrl(file);
+    const dataUrl = await compressImageFileToDataUrl(file);
     return {
         ...baseItem,
         imageUrl: dataUrl,
@@ -376,20 +369,17 @@ export function MarketingContentFlow() {
 
     const uploadVideoAsset = async (item, accessToken = "") => {
         if (!item.rawFile) return "";
+        setPosts((current) => current.map((post) => post.id === item.id ? {
+            ...post,
+            uploadingVideo: true,
+            uploadError: "",
+        } : post));
         try {
             const token = accessToken || await getAccessToken();
-            const formData = new FormData();
-            formData.append("file", item.rawFile);
-            formData.append("label", item.title || item.fileName || "marketing-reel");
-            const response = await fetch("/api/reels/upload-video", {
-                method: "POST",
-                headers: { Authorization: `Bearer ${token}` },
-                body: formData,
+            const result = await uploadVideoFileDirect(item.rawFile, {
+                label: item.title || item.fileName || "marketing-reel",
+                token,
             });
-            const result = await response.json().catch(() => ({}));
-            if (!response.ok || !result.url) {
-                throw new Error(result.error || "Could not upload video file.");
-            }
             setPosts((current) => current.map((post) => post.id === item.id ? {
                 ...post,
                 videoUrl: result.url,
@@ -476,11 +466,19 @@ export function MarketingContentFlow() {
             await analyzeItem(items[index], existingCount + index, token);
         }
 
-        await uploadPromise;
-        setMessage({
-            type: "success",
-            text: `Campaign draft ready for ${items.length} item${items.length === 1 ? "" : "s"}! Review schedules below and click Design & Launch Campaign.`,
-        });
+        const uploadResults = await uploadPromise;
+        const failedVideos = uploadResults.filter((url) => !url).length;
+        if (failedVideos > 0) {
+            setMessage({
+                type: "warning",
+                text: `${failedVideos} video${failedVideos === 1 ? "" : "s"} could not finish uploading. Tap "Retry upload" on the card below to try again.`,
+            });
+        } else {
+            setMessage({
+                type: "success",
+                text: `Campaign draft ready for ${items.length} item${items.length === 1 ? "" : "s"}! Review schedules below and click Design & Launch Campaign.`,
+            });
+        }
     };
 
     const ingestFiles = async (rawFileList) => {
@@ -577,20 +575,30 @@ export function MarketingContentFlow() {
         setMessage({ type: "info", text: "Designing & scheduling your marketing content campaign..." });
         try {
             const token = await getAccessToken();
-            const payloadPosts = completedPosts.map((post) => ({
-                id: post.id,
-                fileName: post.fileName,
-                mediaKind: post.mediaKind,
-                imageUrl: post.mediaKind === "video" ? "" : post.imageUrl,
-                videoUrl: post.mediaKind === "video" ? post.videoUrl : "",
-                mediaUrl: post.mediaKind === "video" ? post.videoUrl : post.imageUrl,
-                title: post.title,
-                caption: post.caption,
-                cta: post.cta,
-                hashtags: post.hashtags,
-                link: post.link,
-                scheduledFor: post.scheduledFor,
-            }));
+            const payloadPosts = await Promise.all(
+                completedPosts.map(async (post) => {
+                    const resolvedImageUrl = post.mediaKind === "video"
+                        ? ""
+                        : await uploadImageDataUrlDirect(post.imageUrl, {
+                            label: post.title || post.fileName || "marketing",
+                            token,
+                        });
+                    return {
+                        id: post.id,
+                        fileName: post.fileName,
+                        mediaKind: post.mediaKind,
+                        imageUrl: resolvedImageUrl,
+                        videoUrl: post.mediaKind === "video" ? post.videoUrl : "",
+                        mediaUrl: post.mediaKind === "video" ? post.videoUrl : resolvedImageUrl,
+                        title: post.title,
+                        caption: post.caption,
+                        cta: post.cta,
+                        hashtags: post.hashtags,
+                        link: post.link,
+                        scheduledFor: post.scheduledFor,
+                    };
+                })
+            );
 
             const response = await fetch("/api/marketing-content/schedule", {
                 method: "POST",
@@ -765,7 +773,19 @@ export function MarketingContentFlow() {
                                                     Uploading video...
                                                 </p>
                                             ) : post.uploadError ? (
-                                                <p className="mt-2 text-xs font-bold text-red-600">{post.uploadError}</p>
+                                                <div className="mt-2 flex flex-wrap items-center gap-2">
+                                                    <p className="text-xs font-bold text-red-600">{post.uploadError}</p>
+                                                    {post.rawFile ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => uploadVideoAsset(post)}
+                                                            className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[var(--accent)] hover:bg-blue-100"
+                                                        >
+                                                            <RefreshCw className="h-3 w-3" />
+                                                            Retry upload
+                                                        </button>
+                                                    ) : null}
+                                                </div>
                                             ) : isVideo && post.videoUrl ? (
                                                 <p className="mt-2 text-xs font-bold text-emerald-700">Video uploaded &amp; ready for Reels ✓</p>
                                             ) : null}

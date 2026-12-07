@@ -30,6 +30,7 @@ import { buildInstagramCaption, productName } from "../../app/lib/inventory";
 import { formatINR } from "../../app/lib/pricing";
 import { formatStableDateTime, stableDateKey } from "../../app/lib/stableDate";
 import { getAuthToken } from "../../app/lib/supabase";
+import { uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage, StatCard } from "../DashboardUI";
@@ -603,22 +604,12 @@ export function GrowthAutopilotPage() {
             setUploadingVideo(true);
             try {
                 const token = await getAuthToken();
-                const formData = new FormData();
-                formData.append("file", videoFile);
-                formData.append("label", `calendar-${format}`);
-                const res = await fetch("/api/reels/upload-video", {
-                    method: "POST",
-                    headers: { Authorization: `Bearer ${token}` },
-                    body: formData,
-                });
-                const data = await res.json().catch(() => ({}));
-                if (!res.ok || !data.url) {
-                    setMessage({ type: "error", text: data.error || "Could not upload video." });
-                    return;
-                }
+                const data = await uploadVideoFileDirect(videoFile, { label: `calendar-${format}`, token });
                 setUploadedSlides([{ url: data.url, name: videoFile.name.replace(/\.[^.]+$/, ""), kind: "video" }]);
                 setSelectedProducts([]);
                 setMessage({ type: "success", text: "Video uploaded and ready to schedule!" });
+            } catch (err) {
+                setMessage({ type: "error", text: err?.message || "Could not upload video." });
             } finally {
                 setUploadingVideo(false);
             }
