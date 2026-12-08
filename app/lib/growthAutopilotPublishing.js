@@ -5,6 +5,10 @@ import {
     publishStoryToFacebookPage,
 } from "./facebookPage";
 import {
+    checkAndPublishInstagramContainer,
+    extractPendingInstagramContainerId,
+    IG_CONTAINER_PREFIX,
+    makePendingInstagramContainerId,
     publishCarouselToInstagram,
     publishProductReelToInstagram,
     publishProductToInstagram,
@@ -12,7 +16,11 @@ import {
 } from "./instagramPublishing";
 import { requireActiveSubscription } from "./onboarding";
 import { publicProductImageFields } from "./productImageStorage";
-import { nowISTISOString } from "./istDate";
+import { nowISTISOString, toISTISOString } from "./istDate";
+
+const STALE_LOCK_MS = 3 * 60 * 1000;
+const CONTAINER_EXPIRY_MS = 25 * 60 * 1000;
+const RUN_TIME_BUDGET_MS = 22 * 1000;
 
 async function safeSaveSocialExport(supabase, values) {
     try {
@@ -42,7 +50,7 @@ export function resolveAutopilotFormat(item = {}) {
     return "post";
 }
 
-export async function publishGrowthAutopilotItem({ supabase, userId, item }) {
+export async function publishGrowthAutopilotItem({ supabase, userId, item, allowAsyncPending = true }) {
     const access = await requireActiveSubscription(userId);
     if (!access.ok) throw new Error(access.error || "Active subscription or trial is required before publishing.");
 
@@ -107,9 +115,53 @@ export async function publishGrowthAutopilotItem({ supabase, userId, item }) {
             reel_video_url: videoUrl,
             reel_caption: caption,
         };
-        result = targetChannel === "instagram"
-            ? await publishProductReelToInstagram({ product: reelProduct, connection, mockMode, caption })
-            : await publishProductReelToFacebookPage({ product: reelProduct, connection, mockMode, caption });
+        if (targetChannel === "instagram") {
+            const existingContainerId = extractPendingInstagramContainerId(item.external_post_id);
+            if (existingContainerId) {
+                const checked = await checkAndPublishInstagramContainer({
+                    containerId: existingContainerId,
+                    connection,
+                    mockMode,
+                    contentType: "reel",
+                    maxWaitMs: 3000,
+                });
+                if (checked.status === "processing") {
+                    return { ...item, status: "approved", _processing: true };
+                }
+                result = { externalPostId: checked.externalPostId, mock: checked.mock };
+            } else {
+                result = await publishProductReelToInstagram({
+                    product: reelProduct,
+                    connection,
+                    mockMode,
+                    caption,
+                    allowAsyncPending,
+                    maxWaitMs: 5000,
+                    onContainerCreated: async (containerId) => {
+                        await supabase
+                            .from("growth_autopilot_items")
+                            .update({
+                                status: "approved",
+                                external_post_id: makePendingInstagramContainerId(containerId),
+                                error_message: null,
+                                updated_at: nowISTISOString(),
+                            })
+                            .eq("id", item.id)
+                            .eq("user_id", userId);
+                    },
+                });
+                if (result?.status === "processing") {
+                    return {
+                        ...item,
+                        status: "approved",
+                        external_post_id: makePendingInstagramContainerId(result.containerId),
+                        _processing: true,
+                    };
+                }
+            }
+        } else {
+            result = await publishProductReelToFacebookPage({ product: reelProduct, connection, mockMode, caption });
+        }
     } else {
         // Standard Photo Post (works with linked product OR standalone uploaded photo)
         let publishProduct = product || {
@@ -182,7 +234,94 @@ export async function publishGrowthAutopilotItem({ supabase, userId, item }) {
     return updated;
 }
 
-export async function publishDueGrowthAutopilotItems(supabase, limit = 10, filterUserId = null) {
+async function recoverStuckAutopilotItems(supabase, filterUserId = null) {
+    const staleLockCutoff = toISTISOString(new Date(Date.now() - STALE_LOCK_MS));
+    const expiredContainerCutoff = toISTISOString(new Date(Date.now() - CONTAINER_EXPIRY_MS));
+
+    let stuckQuery = supabase
+        .from("growth_autopilot_items")
+        .select("id, external_post_id, updated_at")
+        .eq("posting_mode", "auto_post")
+        .eq("automation_paused", false)
+        .eq("status", "approved")
+        .lte("updated_at", staleLockCutoff);
+    if (filterUserId) stuckQuery = stuckQuery.eq("user_id", filterUserId);
+
+    const { data: stuckRows, error } = await stuckQuery.limit(25);
+    if (error || !stuckRows?.length) return 0;
+
+    const resetIds = [];
+    for (const row of stuckRows) {
+        const ext = String(row.external_post_id || "");
+        const isActiveContainer = ext.startsWith(IG_CONTAINER_PREFIX);
+        if (!isActiveContainer) {
+            resetIds.push(row.id);
+        } else if (new Date(row.updated_at || 0).getTime() <= new Date(expiredContainerCutoff).getTime()) {
+            resetIds.push(row.id);
+        }
+    }
+    if (!resetIds.length) return 0;
+
+    await supabase
+        .from("growth_autopilot_items")
+        .update({
+            status: "scheduled",
+            external_post_id: null,
+            error_message: null,
+            updated_at: nowISTISOString(),
+        })
+        .in("id", resetIds)
+        .eq("status", "approved");
+    return resetIds.length;
+}
+
+export async function publishDueGrowthAutopilotItems(supabase, limit = 6, filterUserId = null) {
+    const deadlineMs = Date.now() + RUN_TIME_BUDGET_MS;
+
+    await recoverStuckAutopilotItems(supabase, filterUserId).catch(() => 0);
+
+    const results = [];
+
+    // 1. Finalize any active Instagram containers first
+    let containerQuery = supabase
+        .from("growth_autopilot_items")
+        .select("*")
+        .eq("posting_mode", "auto_post")
+        .eq("automation_paused", false)
+        .eq("status", "approved")
+        .like("external_post_id", `${IG_CONTAINER_PREFIX}%`)
+        .order("updated_at", { ascending: true })
+        .limit(limit);
+    if (filterUserId) containerQuery = containerQuery.eq("user_id", filterUserId);
+
+    const { data: containerItems, error: containerErr } = await containerQuery;
+    if (containerErr && containerErr.code !== "42P01" && containerErr.code !== "42703") {
+        throw containerErr;
+    }
+
+    for (const item of containerItems || []) {
+        if (Date.now() > deadlineMs) break;
+        try {
+            const updated = await publishGrowthAutopilotItem({ supabase, userId: item.user_id, item, allowAsyncPending: true });
+            results.push({ id: item.id, status: updated?._processing ? "processing" : "published", item: updated });
+        } catch (publishError) {
+            await supabase
+                .from("growth_autopilot_items")
+                .update({
+                    status: "failed",
+                    external_post_id: null,
+                    error_message: publishError.message || "Could not finish publishing Instagram Reel.",
+                    updated_at: nowISTISOString(),
+                })
+                .eq("id", item.id);
+            results.push({ id: item.id, status: "failed", error: publishError.message || "Could not finish auto-publish item." });
+        }
+    }
+
+    // 2. Process newly due scheduled items within time budget
+    const remainingSlots = Math.max(0, limit - results.length);
+    if (remainingSlots <= 0 || Date.now() >= deadlineMs) return results;
+
     let query = supabase
         .from("growth_autopilot_items")
         .select("*")
@@ -191,7 +330,7 @@ export async function publishDueGrowthAutopilotItems(supabase, limit = 10, filte
         .eq("status", "scheduled")
         .lte("scheduled_for", nowISTISOString())
         .order("scheduled_for", { ascending: true })
-        .limit(limit);
+        .limit(remainingSlots);
 
     if (filterUserId) {
         query = query.eq("user_id", filterUserId);
@@ -200,12 +339,13 @@ export async function publishDueGrowthAutopilotItems(supabase, limit = 10, filte
     const { data: items, error } = await query;
 
     if (error) {
-        if (error.code === "42P01" || error.code === "42703") return [];
+        if (error.code === "42P01" || error.code === "42703") return results;
         throw error;
     }
 
-    const results = [];
     for (const item of items || []) {
+        if (Date.now() > deadlineMs) break;
+
         // Atomically claim the scheduled row so concurrent cron + browser ticks never double-post
         const { data: claimed } = await supabase
             .from("growth_autopilot_items")
@@ -217,13 +357,14 @@ export async function publishDueGrowthAutopilotItems(supabase, limit = 10, filte
         if (!claimed) continue;
 
         try {
-            const updated = await publishGrowthAutopilotItem({ supabase, userId: item.user_id, item });
-            results.push({ id: item.id, status: "published", item: updated });
+            const updated = await publishGrowthAutopilotItem({ supabase, userId: item.user_id, item, allowAsyncPending: true });
+            results.push({ id: item.id, status: updated?._processing ? "processing" : "published", item: updated });
         } catch (publishError) {
             await supabase
                 .from("growth_autopilot_items")
                 .update({
                     status: "failed",
+                    external_post_id: null,
                     error_message: publishError.message || "Could not auto-publish item.",
                     updated_at: nowISTISOString(),
                 })

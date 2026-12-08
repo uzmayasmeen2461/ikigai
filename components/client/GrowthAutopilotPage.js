@@ -442,27 +442,30 @@ export function GrowthAutopilotPage() {
         [groupedCards]
     );
 
-    // Count items ready to auto-publish right now (scheduled & due, not already failed)
-    const readyDueCount = useMemo(
+    // Count items ready to auto-publish or finish processing right now (due scheduled + active/stuck approved containers)
+    const pipelineActionableCount = useMemo(
         () => items.filter((item) => {
-            if (item.status !== "scheduled" || item.automation_paused) return false;
+            if (item.automation_paused) return false;
+            if (item.status === "approved") return true;
+            if (item.status !== "scheduled") return false;
             const ts = new Date(item.scheduled_for || "").getTime();
             return Number.isFinite(ts) && ts <= nowMs;
         }).length,
         [items, nowMs]
     );
 
-    // Automatically trigger due pipeline items while Calendar is open (never double-fires; 5-min GitHub Actions cron handles background when closed)
+    // Automatically trigger & finalize pipeline items while Calendar is open (20s loop while active; 5-min GitHub Actions cron handles background 24/7)
     useEffect(() => {
-        if (loading || automationPaused || readyDueCount <= 0) return;
-        if (autoPublishLockRef.current) return;
-        if (Date.now() - autoPublishLastRunRef.current < 45000) return;
+        if (loading || automationPaused || pipelineActionableCount <= 0) return undefined;
 
-        autoPublishLockRef.current = true;
-        autoPublishLastRunRef.current = Date.now();
-        setAutoPublishing(true);
+        const runPipelineTick = async () => {
+            if (autoPublishLockRef.current) return;
+            if (Date.now() - autoPublishLastRunRef.current < 18000) return;
 
-        (async () => {
+            autoPublishLockRef.current = true;
+            autoPublishLastRunRef.current = Date.now();
+            setAutoPublishing(true);
+
             try {
                 const token = await getAuthToken();
                 const response = await fetch("/api/growth-autopilot", {
@@ -476,6 +479,8 @@ export function GrowthAutopilotPage() {
                         setMessage({ type: "success", text: data.message });
                     } else if (data.failedCount > 0) {
                         setMessage({ type: "warning", text: data.message });
+                    } else if (data.processingCount > 0) {
+                        setMessage({ type: "info", text: data.message });
                     }
                     await loadCalendar();
                 }
@@ -485,8 +490,12 @@ export function GrowthAutopilotPage() {
                 autoPublishLockRef.current = false;
                 setAutoPublishing(false);
             }
-        })();
-    }, [loading, automationPaused, readyDueCount, loadCalendar]);
+        };
+
+        runPipelineTick();
+        const intervalId = window.setInterval(runPipelineTick, 20000);
+        return () => window.clearInterval(intervalId);
+    }, [loading, automationPaused, pipelineActionableCount, loadCalendar]);
 
     const dayCounts = useMemo(() => {
         const counts = {};
@@ -964,7 +973,9 @@ export function GrowthAutopilotPage() {
                             ) : isInFlight ? (
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-600 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
                                     <Loader2 className="h-3 w-3 animate-spin" />
-                                    PUBLISHING NOW...
+                                    {card.pendingRows.some((r) => r.isProcessingContainer)
+                                        ? "IN PIPELINE · PROCESSING ON INSTAGRAM"
+                                        : "IN PIPELINE · PUBLISHING NOW"}
                                 </span>
                             ) : isPipelineSection ? (
                                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
@@ -974,7 +985,7 @@ export function GrowthAutopilotPage() {
                             ) : (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-sm">
                                     <Clock3 className="h-3 w-3" />
-                                    SCHEDULED
+                                    PENDING · SCHEDULED
                                 </span>
                             )}
 
@@ -988,7 +999,8 @@ export function GrowthAutopilotPage() {
                                 const chName = row.channel === "facebook_page" ? "Facebook Page" : "Instagram";
                                 const isRowPublished = row.status === "published";
                                 const isRowFailed = row.status === "failed";
-                                const isRowPublishing = row.status === "approved";
+                                const isRowProcessing = row.status === "approved" && row.isProcessingContainer;
+                                const isRowPublishing = row.status === "approved" && !row.isProcessingContainer;
                                 return (
                                     <span
                                         key={row.id}
@@ -1004,7 +1016,17 @@ export function GrowthAutopilotPage() {
                                     >
                                         {chName}
                                         <span className="opacity-85">
-                                            · {isRowPublished ? "Posted ✓" : isRowFailed ? "Failed" : isRowPublishing ? "Posting..." : isPipelineSection ? "In Pipeline" : "Scheduled"}
+                                            · {isRowPublished
+                                                ? "Posted ✓"
+                                                : isRowFailed
+                                                    ? "Failed"
+                                                    : isRowProcessing
+                                                        ? "Processing Reel..."
+                                                        : isRowPublishing
+                                                            ? "In Pipeline..."
+                                                            : isPipelineSection
+                                                                ? "In Pipeline"
+                                                                : "Pending"}
                                         </span>
                                     </span>
                                 );
@@ -1155,8 +1177,8 @@ export function GrowthAutopilotPage() {
 
                 {/* Overview Stats — 3-stage pipeline clarity */}
                 <section className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <StatCard label="In Pipeline (Due Now)" value={stats.pipelineCount} icon={Rocket} accent="bg-amber-500" />
-                    <StatCard label="Scheduled (Upcoming)" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
+                    <StatCard label="In Pipeline (Active / Due)" value={stats.pipelineCount} icon={Rocket} accent="bg-amber-500" />
+                    <StatCard label="Pending (Scheduled)" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
                     <StatCard label="Already Posted (7d)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
                     <StatCard label="Days Scheduled" value={stats.daysPlanned} icon={Clock3} accent="bg-indigo-500" />
                 </section>
@@ -1290,7 +1312,7 @@ export function GrowthAutopilotPage() {
                             {[
                                 { id: "all", label: `All (${filteredPipeline.length + filteredScheduled.length + filteredPublished.length})` },
                                 { id: "pipeline", label: `In Pipeline (${filteredPipeline.length})` },
-                                { id: "upcoming", label: `Scheduled (${filteredScheduled.length})` },
+                                { id: "upcoming", label: `Pending (${filteredScheduled.length})` },
                                 { id: "published", label: `Already Posted (${filteredPublished.length})` },
                             ].map((tab) => (
                                 <button
@@ -1375,7 +1397,7 @@ export function GrowthAutopilotPage() {
                                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                         <h3 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-[0.08em] text-[var(--accent)]">
                                             <Clock3 className="h-4 w-4" />
-                                            Scheduled Upcoming ({filteredScheduled.length})
+                                            Pending — Scheduled Upcoming ({filteredScheduled.length})
                                         </h3>
                                         <span className="text-xs font-semibold text-[var(--mid)]">
                                             Queued for future IST dates &amp; times

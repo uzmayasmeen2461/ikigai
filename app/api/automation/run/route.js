@@ -36,8 +36,8 @@ async function runAutomation(request) {
     const tasks = [
         ["sla", () => refreshSlaStatuses(supabase)],
         ["auto_approval", () => autoApproveStaleSubmissions(supabase)],
-        ["growth_autopilot", () => publishDueGrowthAutopilotItems(supabase, 6)],
-        ["campaigns", () => publishDueCampaignItems(supabase, { limit: 6 })],
+        ["growth_autopilot", () => publishDueGrowthAutopilotItems(supabase, 4)],
+        ["campaigns", () => publishDueCampaignItems(supabase, { limit: 4 })],
     ];
     const failures = [];
     const [slaUpdates, autoApproved, growthAutopilot, campaignItems] = await Promise.all(tasks.map(async ([name, run]) => {
@@ -57,8 +57,10 @@ async function runAutomation(request) {
         sla_updates: slaUpdates.length,
         auto_approved: autoApproved.length,
         growth_autopilot_published: growthAutopilot.filter((item) => item.status === "published").length,
+        growth_autopilot_processing: growthAutopilot.filter((item) => item.status === "processing").length,
         growth_autopilot_failed: growthAutopilot.filter((item) => item.status === "failed").length,
         campaign_posts_published: campaignItems.filter((item) => item.status === "published").length,
+        campaign_posts_processing: campaignItems.filter((item) => item.status === "processing").length,
         campaign_posts_failed: campaignItems.filter((item) => item.status === "failed").length,
     }, { status: failures.some((name) => name === "growth_autopilot" || name === "campaigns") ? 503 : 200 });
 }

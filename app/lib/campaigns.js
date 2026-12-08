@@ -1,6 +1,12 @@
 import { publishProductReelToFacebookPage, publishProductToFacebookPage } from "./facebookPage";
 import { buildFacebookPageCaption, buildInstagramCaption, productName, productNotes, productStock } from "./inventory";
-import { publishProductReelToInstagram, publishProductToInstagram } from "./instagramPublishing";
+import {
+    checkAndPublishInstagramContainer,
+    extractPendingInstagramContainerId,
+    makePendingInstagramContainerId,
+    publishProductReelToInstagram,
+    publishProductToInstagram,
+} from "./instagramPublishing";
 import { requireActiveSubscription } from "./onboarding";
 import { publicProductImageFields, publicProductMediaFields } from "./productImageStorage";
 import { formatINR } from "./pricing";
@@ -321,7 +327,7 @@ async function connectionFor(supabase, userId, channel) {
     return data;
 }
 
-export async function publishCampaignItem({ supabase, item, userId }) {
+export async function publishCampaignItem({ supabase, item, userId, allowAsyncPending = true }) {
     const access = await requireActiveSubscription(userId);
     if (!access.ok) throw new Error(access.error || "Activate your ORVA plan to schedule and publish campaigns.");
 
@@ -363,10 +369,52 @@ export async function publishCampaignItem({ supabase, item, userId }) {
 
     let result;
     if (item.content_type === "instagram_reel" || (item.content_type === "instagram_post" && shouldPublishAsVideo)) {
-        const publishProduct = await publicProductMediaFields({ ...product, reel_video_url: videoUrl || item.media_url }, { userId, productId: product.id });
         const connection = await connectionFor(supabase, userId, "instagram");
         if (!mockMode && connection?.status !== "connected") throw new Error("Instagram is not connected. Use manual export or connect Instagram.");
-        result = await publishProductReelToInstagram({ product: publishProduct, connection, mockMode, caption: campaignCaption });
+
+        const existingContainerId = extractPendingInstagramContainerId(item.external_post_id);
+        if (existingContainerId) {
+            const checked = await checkAndPublishInstagramContainer({
+                containerId: existingContainerId,
+                connection,
+                mockMode,
+                contentType: "reel",
+                maxWaitMs: 3000,
+            });
+            if (checked.status === "processing") {
+                return { ...item, status: "approved", _processing: true };
+            }
+            result = { externalPostId: checked.externalPostId, mock: checked.mock };
+        } else {
+            const publishProduct = await publicProductMediaFields({ ...product, reel_video_url: videoUrl || item.media_url }, { userId, productId: product.id });
+            result = await publishProductReelToInstagram({
+                product: publishProduct,
+                connection,
+                mockMode,
+                caption: campaignCaption,
+                allowAsyncPending,
+                maxWaitMs: 5000,
+                onContainerCreated: async (containerId) => {
+                    await supabase
+                        .from("campaign_items")
+                        .update({
+                            status: "approved",
+                            external_post_id: makePendingInstagramContainerId(containerId),
+                            error_message: null,
+                            updated_at: nowISTISOString(),
+                        })
+                        .eq("id", item.id);
+                },
+            });
+            if (result?.status === "processing") {
+                return {
+                    ...item,
+                    status: "approved",
+                    external_post_id: makePendingInstagramContainerId(result.containerId),
+                    _processing: true,
+                };
+            }
+        }
     } else if (item.content_type === "facebook_reel" || (item.content_type === "facebook_post" && shouldPublishAsVideo)) {
         const publishProduct = await publicProductMediaFields({ ...product, reel_video_url: videoUrl || item.media_url }, { userId, productId: product.id });
         const connection = await connectionFor(supabase, userId, "facebook_page");

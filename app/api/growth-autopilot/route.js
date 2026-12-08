@@ -61,6 +61,8 @@ function normalizeCampaignItemForCalendar(row) {
         scheduled_for: row.scheduled_at || row.created_at,
         published_at: row.status === "published" ? (row.updated_at || row.scheduled_at) : null,
         status: row.status || "scheduled",
+        external_post_id: row.external_post_id || "",
+        isProcessingContainer: String(row.external_post_id || "").startsWith("ig_container:"),
         error_message: row.error_message || "",
         automation_paused: row.campaigns?.status === "paused",
         mediaUrl: row.media_url || "",
@@ -189,6 +191,7 @@ export async function GET(request) {
             .filter(isWithinActiveCalendarWindow)
             .map((row) => ({
                 ...normalizeAutopilotItem(row),
+                isProcessingContainer: String(row.external_post_id || "").startsWith("ig_container:"),
                 format: row.product_snapshot?.format || (row.content_type === "reel" ? "reel" : "post"),
                 mediaUrl: row.product_snapshot?.mediaUrl || row.product_snapshot?.image_url || "",
                 slideUrls: row.product_snapshot?.slideUrls || [],
@@ -432,23 +435,29 @@ export async function POST(request) {
             const access = await requireActiveSubscription(user.id);
             if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status || 403 });
             const [gaDue, ciDue] = await Promise.all([
-                publishDueGrowthAutopilotItems(supabase, 6, user.id),
-                publishDueCampaignItems(supabase, { clientId: user.id, limit: 6 }).catch(() => []),
+                publishDueGrowthAutopilotItems(supabase, 4, user.id),
+                publishDueCampaignItems(supabase, { clientId: user.id, limit: 4 }).catch(() => []),
             ]);
             const dueResults = [...gaDue, ...ciDue];
             const publishedCount = dueResults.filter((r) => r.status === "published").length;
+            const processingCount = dueResults.filter((r) => r.status === "processing").length;
             const failedItems = dueResults.filter((r) => r.status === "failed");
             const firstErr = failedItems[0]?.error ? ` Reason: ${failedItems[0].error}` : "";
+
+            let msg = "No posts are due right now — upcoming posts will publish automatically at their scheduled IST time.";
+            if (dueResults.length) {
+                const parts = [];
+                if (publishedCount) parts.push(`${publishedCount} posted`);
+                if (processingCount) parts.push(`${processingCount} Reel(s) processing on Instagram (auto-finishing shortly)`);
+                if (failedItems.length) parts.push(`${failedItems.length} failed`);
+                msg = `Pipeline update: ${parts.join(" · ")}.${firstErr}`;
+            }
+
             return NextResponse.json({
                 publishedCount,
+                processingCount,
                 failedCount: failedItems.length,
-                message: dueResults.length
-                    ? publishedCount && failedItems.length
-                        ? `Published ${publishedCount} post(s); ${failedItems.length} failed.${firstErr}`
-                        : publishedCount
-                            ? `Published ${publishedCount} due post${publishedCount === 1 ? "" : "s"} successfully!`
-                            : `${failedItems.length} due post${failedItems.length === 1 ? "" : "s"} could not publish.${firstErr}`
-                    : "No posts are due right now — upcoming posts will publish automatically at their scheduled IST time.",
+                message: msg,
                 results: dueResults,
             });
         }
@@ -551,6 +560,7 @@ export async function POST(request) {
                         scheduled_for: timeCheck.iso,
                         status: "scheduled",
                         posting_mode: "auto_post",
+                        external_post_id: null,
                         error_message: null,
                         updated_at: nowISTISOString(),
                     })
@@ -567,6 +577,7 @@ export async function POST(request) {
                     .update({
                         scheduled_at: timeCheck.iso,
                         status: "scheduled",
+                        external_post_id: null,
                         error_message: null,
                         updated_at: nowISTISOString(),
                     })
@@ -612,6 +623,7 @@ export async function POST(request) {
             if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status || 403 });
 
             const published = [];
+            const processing = [];
             const errors = [];
 
             if (gaTargetIds.length) {
@@ -624,8 +636,12 @@ export async function POST(request) {
                 const pendingRows = (targetRows || []).filter((r) => r.status !== "published");
                 for (const row of pendingRows) {
                     try {
-                        const updated = await publishGrowthAutopilotItem({ supabase, userId: user.id, item: row });
-                        published.push(normalizeAutopilotItem(updated));
+                        const updated = await publishGrowthAutopilotItem({ supabase, userId: user.id, item: row, allowAsyncPending: true });
+                        if (updated?._processing) {
+                            processing.push(normalizeAutopilotItem(updated));
+                        } else {
+                            published.push(normalizeAutopilotItem(updated));
+                        }
                     } catch (publishError) {
                         const errMsg = publishError.message || "Could not publish item.";
                         errors.push(`${row.channel === "facebook_page" ? "Facebook Page" : "Instagram"}: ${errMsg}`);
@@ -633,6 +649,7 @@ export async function POST(request) {
                             .from("growth_autopilot_items")
                             .update({
                                 status: "failed",
+                                external_post_id: null,
                                 error_message: errMsg,
                                 updated_at: nowISTISOString(),
                             })
@@ -653,8 +670,12 @@ export async function POST(request) {
                 const touchedCampaigns = new Set();
                 for (const row of pendingCiRows) {
                     try {
-                        const updated = await publishCampaignItem({ supabase, item: row, userId: user.id });
-                        published.push(normalizeCampaignItemForCalendar(updated));
+                        const updated = await publishCampaignItem({ supabase, item: row, userId: user.id, allowAsyncPending: true });
+                        if (updated?._processing) {
+                            processing.push(normalizeCampaignItemForCalendar(updated));
+                        } else {
+                            published.push(normalizeCampaignItemForCalendar(updated));
+                        }
                         if (row.campaign_id) touchedCampaigns.add(row.campaign_id);
                     } catch (publishError) {
                         const errMsg = publishError.message || "Could not publish campaign item.";
@@ -664,6 +685,7 @@ export async function POST(request) {
                             .from("campaign_items")
                             .update({
                                 status: "failed",
+                                external_post_id: null,
                                 error_message: errMsg,
                                 updated_at: nowISTISOString(),
                             })
@@ -674,17 +696,22 @@ export async function POST(request) {
                 await Promise.all([...touchedCampaigns].map((cId) => refreshCampaignCompletion(supabase, cId).catch(() => null)));
             }
 
-            if (!published.length && !errors.length) {
+            if (!published.length && !processing.length && !errors.length) {
                 return NextResponse.json({ error: "This item is already published." }, { status: 400 });
             }
-            if (!published.length && errors.length) {
+            if (!published.length && !processing.length && errors.length) {
                 return NextResponse.json({ error: errors.join(" · ") }, { status: 502 });
             }
+            const summaryParts = [];
+            if (published.length) summaryParts.push(`Posted ${published.length} platform${published.length === 1 ? "" : "s"}`);
+            if (processing.length) summaryParts.push(`${processing.length} Reel processing on Instagram (ORVA will auto-finish in ~30s)`);
+            if (errors.length) summaryParts.push(`Note: ${errors.join(" · ")}`);
             return NextResponse.json({
-                message: errors.length
-                    ? `Published ${published.length} platform(s). Note: ${errors.join(" · ")}`
-                    : "Published successfully!",
-                items: published,
+                publishedCount: published.length,
+                processingCount: processing.length,
+                failedCount: errors.length,
+                message: summaryParts.join(" · ") || "Published successfully!",
+                items: [...published, ...processing],
             }, { status: 201 });
         }
 

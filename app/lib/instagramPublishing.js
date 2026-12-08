@@ -1,6 +1,17 @@
 import { buildInstagramCaption, buildReelContent } from "./inventory";
 
 export const instagramPermissionMessage = "Instagram publishing requires an Instagram professional account plus instagram_business_basic and instagram_business_content_publish permissions. Reconnect Instagram after enabling these permissions.";
+export const IG_CONTAINER_PREFIX = "ig_container:";
+
+export function makePendingInstagramContainerId(containerId = "") {
+    const clean = String(containerId || "").trim();
+    return clean ? `${IG_CONTAINER_PREFIX}${clean}` : "";
+}
+
+export function extractPendingInstagramContainerId(value = "") {
+    const text = String(value || "").trim();
+    return text.startsWith(IG_CONTAINER_PREFIX) ? text.slice(IG_CONTAINER_PREFIX.length).trim() : "";
+}
 
 function graphVersion() {
     return process.env.INSTAGRAM_GRAPH_VERSION || process.env.META_GRAPH_VERSION || "v22.0";
@@ -43,33 +54,124 @@ function wait(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitForInstagramMediaContainer({ containerId, accessToken, maxAttempts = 8, contentType = "media" }) {
+async function waitForInstagramMediaContainer({ containerId, accessToken, maxAttempts = 4, contentType = "media", delays = [1500, 2000, 2500, 3000] }) {
     if (!containerId) {
         throw new Error(`${instagramPermissionMessage} Instagram did not return a media container ID.`);
     }
 
-    const delays = [1500, 2500, 4000, 6000, 8000, 10000, 12000, 14000];
     for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         const status = await graphGet(containerId, new URLSearchParams({
-            fields: "status_code",
+            fields: "status_code,status",
             access_token: accessToken,
         }));
 
-        if (status.status_code === "FINISHED") return status;
+        if (status.status_code === "FINISHED" || status.status_code === "PUBLISHED") return status;
         if (status.status_code === "ERROR") {
+            const detail = status.status ? ` (${status.status})` : "";
             const hint = contentType === "reel"
-                ? "Try a shorter MP4 with a public URL."
+                ? "Check that the MP4 uses H.264/AAC and a public URL."
                 : "Check that the product image URL is public and uses JPEG or PNG.";
-            throw new Error(`${instagramPermissionMessage} Instagram could not process this ${contentType}. ${hint}`);
+            throw new Error(`Instagram could not process this ${contentType}${detail}. ${hint}`);
         }
         if (status.status_code === "EXPIRED") {
-            throw new Error(`${instagramPermissionMessage} Instagram media processing expired. Please upload the ${contentType === "reel" ? "reel video" : "product image"} again.`);
+            throw new Error(`Instagram media processing expired. Please retry publishing this ${contentType}.`);
         }
 
-        await wait(delays[attempt] || 10000);
+        if (attempt < maxAttempts - 1) {
+            await wait(delays[attempt] || 3000);
+        }
     }
 
-    throw new Error(`Instagram is still processing this ${contentType}. Please try publishing again in a minute. Copy Caption and download/export fallback will still work.`);
+    throw new Error(`Instagram is still processing this ${contentType}. Please try publishing again in a minute.`);
+}
+
+/**
+ * Phase 1 (non-blocking, ~1-2s): Uploads a Reel video URL to Instagram and returns its container ID.
+ */
+export async function createInstagramReelContainer({ product, connection, mockMode = false, caption: captionOverride = "" }) {
+    const caption = String(captionOverride || "").trim() || buildInstagramReelCaption(product);
+    if (mockMode) {
+        return { externalPostId: `${mockExternalPostId(product.id)}-reel`, caption, mock: true };
+    }
+
+    const instagramAccountId = connection?.external_account_id;
+    const accessToken = connection?.access_token;
+    const videoUrl = product.reel_video_url;
+    if (!instagramAccountId || !accessToken) throw new Error(`${instagramPermissionMessage} Connect Instagram Business before publishing.`);
+    if (!videoUrl || videoUrl.startsWith("data:") || videoUrl.startsWith("blob:")) {
+        throw new Error("Instagram Reel publishing requires a publicly accessible product video URL before publishing.");
+    }
+
+    const container = await graphPost(`${instagramAccountId}/media`, new URLSearchParams({
+        media_type: "REELS",
+        video_url: videoUrl,
+        caption,
+        access_token: accessToken,
+    }));
+    if (!container.id) {
+        throw new Error(`${instagramPermissionMessage} Instagram did not return a Reel container ID.`);
+    }
+    return { containerId: container.id, caption, mock: false };
+}
+
+/**
+ * Phase 2 (non-blocking, <= maxWaitMs): Checks an existing Instagram container and publishes it
+ * as soon as Meta reports FINISHED. Returns { status: "processing" } without throwing if Meta is still transcoding.
+ */
+export async function checkAndPublishInstagramContainer({
+    containerId,
+    connection,
+    mockMode = false,
+    contentType = "reel",
+    maxWaitMs = 5000,
+}) {
+    if (mockMode) {
+        return { status: "published", externalPostId: `mock-ig-${containerId}`, mock: true };
+    }
+
+    const instagramAccountId = connection?.external_account_id;
+    const accessToken = connection?.access_token;
+    if (!instagramAccountId || !accessToken) {
+        throw new Error(`${instagramPermissionMessage} Connect Instagram Business before publishing.`);
+    }
+    if (!containerId) {
+        throw new Error("Missing Instagram media container ID.");
+    }
+
+    const deadline = Date.now() + Math.max(0, Number(maxWaitMs || 0));
+    while (true) {
+        const status = await graphGet(containerId, new URLSearchParams({
+            fields: "status_code,status",
+            access_token: accessToken,
+        }));
+
+        if (status.status_code === "PUBLISHED") {
+            return { status: "published", externalPostId: containerId, mock: false };
+        }
+        if (status.status_code === "FINISHED") {
+            const published = await graphPost(`${instagramAccountId}/media_publish`, new URLSearchParams({
+                creation_id: containerId,
+                access_token: accessToken,
+            }));
+            if (!published.id) {
+                throw new Error(`${instagramPermissionMessage} Instagram did not return a published ${contentType} ID.`);
+            }
+            return { status: "published", externalPostId: published.id, mock: false };
+        }
+        if (status.status_code === "ERROR") {
+            const detail = status.status ? ` (${status.status})` : "";
+            throw new Error(`Instagram could not process this ${contentType}${detail}.`);
+        }
+        if (status.status_code === "EXPIRED") {
+            throw new Error(`Instagram media container expired before publishing. Retry to re-upload.`);
+        }
+
+        const remaining = deadline - Date.now();
+        if (remaining < 1500) {
+            return { status: "processing", containerId, mock: false };
+        }
+        await wait(Math.min(2500, remaining));
+    }
 }
 
 export async function verifyInstagramConnection({ connection, mockMode = false }) {
@@ -130,31 +232,49 @@ export function buildInstagramReelCaption(product = {}) {
     ].filter(Boolean).join("\n\n");
 }
 
-export async function publishProductReelToInstagram({ product, connection, mockMode = false, caption: captionOverride = "" }) {
-    const caption = String(captionOverride || "").trim() || buildInstagramReelCaption(product);
-    if (mockMode) return { externalPostId: `${mockExternalPostId(product.id)}-reel`, caption, mock: true };
+export async function publishProductReelToInstagram({
+    product,
+    connection,
+    mockMode = false,
+    caption: captionOverride = "",
+    allowAsyncPending = false,
+    maxWaitMs = 5000,
+    onContainerCreated = null,
+}) {
+    const created = await createInstagramReelContainer({ product, connection, mockMode, caption: captionOverride });
+    if (created.mock) return created;
 
-    const instagramAccountId = connection?.external_account_id;
-    const accessToken = connection?.access_token;
-    const videoUrl = product.reel_video_url;
-    if (!instagramAccountId || !accessToken) throw new Error(`${instagramPermissionMessage} Connect Instagram Business before publishing.`);
-    if (!videoUrl || videoUrl.startsWith("data:") || videoUrl.startsWith("blob:")) {
-        throw new Error("Instagram Reel publishing requires a publicly accessible product video URL before publishing.");
+    if (typeof onContainerCreated === "function") {
+        await onContainerCreated(created.containerId);
     }
 
-    const container = await graphPost(`${instagramAccountId}/media`, new URLSearchParams({
-        media_type: "REELS",
-        video_url: videoUrl,
-        caption,
-        access_token: accessToken,
-    }));
-    await waitForInstagramMediaContainer({ containerId: container.id, accessToken, contentType: "reel" });
-    const published = await graphPost(`${instagramAccountId}/media_publish`, new URLSearchParams({
-        creation_id: container.id,
-        access_token: accessToken,
+    if (allowAsyncPending) {
+        const checked = await checkAndPublishInstagramContainer({
+            containerId: created.containerId,
+            connection,
+            mockMode,
+            contentType: "reel",
+            maxWaitMs,
+        });
+        if (checked.status === "processing") {
+            return { status: "processing", containerId: created.containerId, caption: created.caption, mock: false };
+        }
+        return { externalPostId: checked.externalPostId, caption: created.caption, mock: false };
+    }
+
+    await waitForInstagramMediaContainer({
+        containerId: created.containerId,
+        accessToken: connection?.access_token,
+        contentType: "reel",
+        maxAttempts: 6,
+        delays: [2000, 3000, 4000, 5000, 5000, 5000],
+    });
+    const published = await graphPost(`${connection?.external_account_id}/media_publish`, new URLSearchParams({
+        creation_id: created.containerId,
+        access_token: connection?.access_token,
     }));
     if (!published.id) throw new Error(`${instagramPermissionMessage} Instagram did not return a published reel ID.`);
-    return { externalPostId: published.id, caption, mock: false };
+    return { externalPostId: published.id, caption: created.caption, mock: false };
 }
 
 export async function publishCarouselToInstagram({ imageUrls = [], caption = "", connection, mockMode = false }) {
