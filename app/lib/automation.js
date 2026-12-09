@@ -220,10 +220,12 @@ export async function createPayoutForCompletedTask(supabase, task) {
 }
 
 export async function refreshSlaStatuses(supabase) {
-    const { data: tasks = [] } = await supabase
+    const { data, error } = await supabase
         .from("tasks")
         .select("*")
         .not("due_at", "is", null);
+    if (error) return [];
+    const tasks = Array.isArray(data) ? data : [];
 
     const updates = await Promise.all(
         tasks.map(async (task) => {
@@ -253,11 +255,13 @@ export async function autoApproveStaleSubmissions(supabase) {
     const cutoff = istNow();
     cutoff.setDate(cutoff.getDate() - 3);
 
-    const { data: tasks = [] } = await supabase
+    const { data, error } = await supabase
         .from("tasks")
         .select("*")
         .eq("status", "submitted_for_review")
         .lte("submitted_at", nowISTISOString(cutoff));
+    if (error) return [];
+    const tasks = Array.isArray(data) ? data : [];
 
     const approved = [];
 
