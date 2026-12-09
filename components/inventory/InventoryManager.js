@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { formatINR } from "../../app/lib/pricing";
 import { formatStableDateTime } from "../../app/lib/stableDate";
+import { isAnyVideoFile, uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import {
     buildBillWhatsAppText,
     inventoryStatusLabels,
@@ -587,24 +588,25 @@ export function ReelContentStudioPanel({ productId, form, setForm, setMessage })
         const file = event.target.files?.[0];
         event.target.value = "";
         if (!file) return;
-        if (!["video/mp4", "video/quicktime", "video/webm"].includes(file.type)) {
-            setMessage({ type: "error", text: "Upload an MP4, MOV, or WebM video." });
-            return;
-        }
-        if (file.size > 200 * 1024 * 1024) {
-            setMessage({ type: "error", text: "Video must be under 200MB for this MVP." });
+        if (!isAnyVideoFile(file)) {
+            setMessage({ type: "error", text: "Please select a video file from your phone or computer." });
             return;
         }
 
         setUploading(true);
-        setProgress(20);
+        setProgress(10);
         setMessage({ type: "", text: "" });
         try {
-            const dataUrl = await readFileAsDataUrl(file);
-            setProgress(62);
-            await patchProduct({ reel_video_url: dataUrl, reel_status: "draft", note: "Uploaded product reel video." });
+            const token = await getToken();
+            const uploaded = await uploadVideoFileDirect(file, {
+                label: productName(form) || file.name,
+                token,
+                onProgress: (pct) => setProgress(Math.max(10, Math.min(95, pct))),
+            });
+            setProgress(98);
+            await patchProduct({ reel_video_url: uploaded.url, reel_status: "draft", note: "Uploaded product reel video." });
             setProgress(100);
-            setMessage({ type: "success", text: "Reel video uploaded." });
+            setMessage({ type: "success", text: "Reel video uploaded & optimized for Instagram & Facebook!" });
         } catch (error) {
             setMessage({ type: "error", text: error.message || "Could not upload reel video." });
         } finally {
@@ -716,7 +718,7 @@ export function ReelContentStudioPanel({ productId, form, setForm, setMessage })
                     </div>
                     <label className="btn-secondary mt-4 w-full cursor-pointer justify-center">
                         <Upload className="h-4 w-4" />Upload video
-                        <input type="file" accept="video/mp4,video/quicktime,video/webm" className="sr-only" onChange={uploadVideo} disabled={uploading} />
+                        <input type="file" accept="video/*,.mov,.mp4,.webm,.mkv,.avi,.3gp,.3g2,.m4v,.mpeg,.mpg,.ogv,.wmv,.flv,.ts,.mts" className="sr-only" onChange={uploadVideo} disabled={uploading} />
                     </label>
                     {uploading || progress ? (
                         <div className="mt-3 rounded-full bg-[var(--surface)] p-1">

@@ -35,7 +35,8 @@ const MAX_SCHEDULE_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // Up to 90 days ahead 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 function isVideoUrl(url = "") {
-    return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(String(url || ""));
+    const text = String(url || "");
+    return /\/video\/upload\//i.test(text) || /\.(mp4|mov|webm|m4v|mkv|avi|3gp|3g2|mpeg|mpg|ogv|wmv|flv|ts|mts)(\?|#|$)/i.test(text);
 }
 
 function normalizeCampaignItemForCalendar(row) {

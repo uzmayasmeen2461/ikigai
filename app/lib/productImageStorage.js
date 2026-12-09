@@ -4,7 +4,7 @@ import { createSupabaseServiceRole, hasSupabaseServiceRoleKey } from "./supabase
 const defaultBucket = "product-images";
 const defaultVideoBucket = "product-videos";
 const defaultAudioBucket = "product-audio";
-export const maxProductVideoBytes = 200 * 1024 * 1024;
+export const maxProductVideoBytes = 1024 * 1024 * 1024; // 1GB cap (direct/chunked cloud uploads)
 export const maxProductAudioBytes = 25 * 1024 * 1024;
 
 function bucketName() {
@@ -30,7 +30,14 @@ function extensionFromMime(mimeType = "") {
     if (mimeType.includes("gif")) return "gif";
     if (mimeType.includes("quicktime")) return "mov";
     if (mimeType.includes("webm")) return "webm";
+    if (mimeType.includes("x-matroska") || mimeType.includes("mkv")) return "mkv";
+    if (mimeType.includes("3gpp2")) return "3g2";
+    if (mimeType.includes("3gpp")) return "3gp";
+    if (mimeType.includes("x-msvideo") || mimeType.includes("avi")) return "avi";
+    if (mimeType.includes("ogg")) return "ogv";
+    if (mimeType.includes("mp2t")) return "ts";
     if (mimeType.includes("mp4")) return "mp4";
+    if (mimeType.startsWith("video/")) return "mp4";
     return "jpg";
 }
 
@@ -66,14 +73,13 @@ async function ensureBucket(supabase, bucket) {
 }
 
 async function ensureVideoBucket(supabase, bucket) {
-    const allowedMimeTypes = ["video/mp4", "video/quicktime", "video/webm"];
     const { data } = await supabase.storage.getBucket(bucket);
     if (data?.id || data?.name) {
-        // Best-effort update: Supabase Free tier caps fileSizeLimit at 50MB, so never fail if bucket already exists.
+        // Best-effort update: allow ANY video MIME type (allowedMimeTypes: null) and stay within Supabase Free tier 50MB cap.
         const { error: updErr } = await supabase.storage.updateBucket(bucket, {
             public: true,
             fileSizeLimit: 50 * 1024 * 1024,
-            allowedMimeTypes,
+            allowedMimeTypes: null,
         });
         if (updErr) {
             await supabase.storage.updateBucket(bucket, { public: true }).catch(() => null);
@@ -84,7 +90,7 @@ async function ensureVideoBucket(supabase, bucket) {
     let { error } = await supabase.storage.createBucket(bucket, {
         public: true,
         fileSizeLimit: 50 * 1024 * 1024,
-        allowedMimeTypes,
+        allowedMimeTypes: null,
     });
 
     if (error && !String(error.message || "").toLowerCase().includes("already exists")) {

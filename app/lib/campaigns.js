@@ -30,7 +30,8 @@ export const platformOptions = [
 export const autoPublishablePlatformIds = ["instagram_post", "facebook_post", "instagram_reel", "facebook_reel"];
 
 function isVideoMediaUrl(url = "") {
-    return /\.(mp4|mov|webm|m4v)(\?|#|$)/i.test(String(url || "").trim());
+    const text = String(url || "").trim();
+    return /\/video\/upload\//i.test(text) || /\.(mp4|mov|webm|m4v|mkv|avi|3gp|3g2|mpeg|mpg|ogv|wmv|flv|ts|mts)(\?|#|$)/i.test(text);
 }
 
 function isRealUuid(value) {

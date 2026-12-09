@@ -30,7 +30,7 @@ import { buildInstagramCaption, productName } from "../../app/lib/inventory";
 import { formatINR } from "../../app/lib/pricing";
 import { formatStableDateTime, stableDateKey } from "../../app/lib/stableDate";
 import { getAuthToken } from "../../app/lib/supabase";
-import { uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
+import { isAnyVideoFile, uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage, StatCard } from "../DashboardUI";
@@ -738,7 +738,7 @@ export function GrowthAutopilotPage() {
         if (!files.length) return;
         setMessage({ type: "", text: "" });
 
-        if (format === "reel" || (format === "story" && files[0].type.startsWith("video/"))) {
+        if (format === "reel" || (format === "story" && isAnyVideoFile(files[0]))) {
             const videoFile = files[0];
             setUploadingVideo(true);
             try {

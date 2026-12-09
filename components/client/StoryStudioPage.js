@@ -22,7 +22,7 @@ import { productName } from "../../app/lib/inventory";
 import { formatINR } from "../../app/lib/pricing";
 import { reelMusicLibrary } from "../../app/lib/reels";
 import { getAuthToken } from "../../app/lib/supabase";
-import { uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
+import { isAnyVideoFile, uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage } from "../DashboardUI";
@@ -419,7 +419,7 @@ export function StoryStudioPage() {
         const file = event.target.files?.[0];
         event.target.value = "";
         if (!file) return;
-        const isVideo = file.type.startsWith("video/");
+        const isVideo = isAnyVideoFile(file);
         const url = isVideo ? URL.createObjectURL(file) : await readFileAsDataUrl(file);
         setSelectedProduct(null);
         setCustomMedia({ url, kind: isVideo ? "video" : "image", file });

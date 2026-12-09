@@ -1167,8 +1167,8 @@ export function ReelStudioPage() {
                                     <span className="mt-2.5 text-sm font-bold text-[var(--ink)] sm:text-base">
                                         {uploadingVideo ? "Uploading video..." : uploadedVideoUrl ? "Video ready — tap to replace" : "Tap to choose video"}
                                     </span>
-                                    <span className="mt-0.5 text-xs text-[var(--mid)]">MP4, MOV or WebM</span>
-                                    <input type="file" accept="video/mp4,video/quicktime,video/webm,video/*" className="sr-only" disabled={uploadingVideo} onChange={handleUploadVideo} />
+                                    <span className="mt-0.5 text-xs text-[var(--mid)]">Any phone camera video format &amp; size (auto-optimized for Reels)</span>
+                                    <input type="file" accept="video/*,.mov,.mp4,.webm,.mkv,.avi,.3gp,.3g2,.m4v,.mpeg,.mpg,.ogv,.wmv,.flv,.ts,.mts" className="sr-only" disabled={uploadingVideo} onChange={handleUploadVideo} />
                                 </label>
                                 {uploadedVideoUrl ? (
                                     <div className="mx-auto mt-4 max-w-[210px] overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950 shadow-xl sm:max-w-[260px]">

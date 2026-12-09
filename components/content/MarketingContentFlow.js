@@ -19,7 +19,13 @@ import {
     Wand2,
 } from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
-import { compressImageFileToDataUrl, uploadImageDataUrlDirect, uploadVideoFileDirect } from "../../app/lib/uploadMediaClient";
+import {
+    compressImageFileToDataUrl,
+    isAnyImageFile,
+    isAnyVideoFile,
+    uploadImageDataUrlDirect,
+    uploadVideoFileDirect,
+} from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, FeedbackMessage, SectionHeading } from "../DashboardUI";
@@ -103,15 +109,11 @@ function withCampaignSchedules(items = [], pace = "daily", existingCount = 0) {
 }
 
 function isVideoFile(file) {
-    if (!file) return false;
-    if (String(file.type || "").toLowerCase().startsWith("video/")) return true;
-    return /\.(mp4|mov|webm|m4v|mkv|3gp|avi|mpeg|mpg)$/i.test(String(file.name || ""));
+    return isAnyVideoFile(file);
 }
 
 function isImageFile(file) {
-    if (!file) return false;
-    if (String(file.type || "").toLowerCase().startsWith("image/")) return true;
-    return /\.(jpg|jpeg|jfif|png|webp|heic|heif|avif|gif|bmp)$/i.test(String(file.name || ""));
+    return isAnyImageFile(file);
 }
 
 function cleanTitle(fileName = "", index = 1, isVideo = false) {
@@ -372,6 +374,7 @@ export function MarketingContentFlow() {
         setPosts((current) => current.map((post) => post.id === item.id ? {
             ...post,
             uploadingVideo: true,
+            uploadProgress: 5,
             uploadError: "",
         } : post));
         try {
@@ -379,11 +382,18 @@ export function MarketingContentFlow() {
             const result = await uploadVideoFileDirect(item.rawFile, {
                 label: item.title || item.fileName || "marketing-reel",
                 token,
+                onProgress: (pct) => {
+                    setPosts((current) => current.map((post) => post.id === item.id ? {
+                        ...post,
+                        uploadProgress: pct,
+                    } : post));
+                },
             });
             setPosts((current) => current.map((post) => post.id === item.id ? {
                 ...post,
                 videoUrl: result.url,
                 uploadingVideo: false,
+                uploadProgress: 100,
                 uploadError: "",
                 rawFile: undefined,
             } : post));
@@ -486,7 +496,7 @@ export function MarketingContentFlow() {
             .filter((file) => isImageFile(file) || isVideoFile(file))
             .slice(0, 40);
         if (!accepted.length) {
-            setMessage({ type: "warning", text: "Please select images (JPG, PNG, WebP) or videos/reels (MP4, MOV, WebM)." });
+            setMessage({ type: "warning", text: "Please select any photo or video file from your phone or computer." });
             return;
         }
 
@@ -664,11 +674,11 @@ export function MarketingContentFlow() {
                             Tap or drop Images, Videos &amp; Reels
                         </span>
                         <span className="mt-1 text-xs leading-5 text-[var(--mid)] sm:text-sm">
-                            JPG, PNG, WebP, HEIC images + MP4, MOV, WebM videos &amp; reels (up to 40 files at once).
+                            Any photo or phone camera video — any format &amp; size (MP4, iPhone MOV, Android 3GP, MKV, WebM, AVI). ORVA auto-optimizes every video for Instagram &amp; Facebook Reels.
                         </span>
                         <input
                             type="file"
-                            accept="image/*,.heic,.heif,video/mp4,video/quicktime,video/webm,video/*"
+                            accept="image/*,video/*,.heic,.heif,.mov,.mp4,.webm,.mkv,.avi,.3gp,.3g2,.m4v,.mpeg,.mpg,.ogv,.wmv,.flv,.ts,.mts,.m2ts"
                             multiple
                             className="hidden"
                             onChange={handleFiles}
@@ -770,7 +780,7 @@ export function MarketingContentFlow() {
                                             {post.uploadingVideo ? (
                                                 <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-[var(--accent)]">
                                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                                    Uploading video...
+                                                    Uploading &amp; optimizing video{post.uploadProgress ? ` (${post.uploadProgress}%)` : "..."}
                                                 </p>
                                             ) : post.uploadError ? (
                                                 <div className="mt-2 flex flex-wrap items-center gap-2">
