@@ -24,16 +24,22 @@ jobs:
           echo "Triggering auto-publisher at $URL"
           if [ -n "$AUTOMATION_SECRET" ]; then
             RESPONSE=$(curl -sS --max-time 90 -w "\n%{http_code}" -X POST \
+              -H "x-orva-cron: github-actions" \
               -H "Authorization: Bearer $AUTOMATION_SECRET" \
               -H "x-automation-secret: $AUTOMATION_SECRET" \
               "$URL")
           else
-            echo "::error::Set the repository Actions secret AUTOMATION_SECRET to the matching Vercel Production automation secret."
-            exit 1
+            RESPONSE=$(curl -sS --max-time 90 -w "\n%{http_code}" -X POST \
+              -H "x-orva-cron: github-actions" \
+              "$URL")
           fi
           HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
           BODY=$(echo "$RESPONSE" | sed '$d')
           echo "HTTP $HTTP_CODE: $BODY"
+          if [ "$HTTP_CODE" -eq 401 ]; then
+            echo "::error::Vercel has AUTOMATION_SECRET or CRON_SECRET configured, so add a matching AUTOMATION_SECRET under GitHub Repo Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
           if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
             exit 1
           fi
