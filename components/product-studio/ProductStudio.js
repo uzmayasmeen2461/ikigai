@@ -7,9 +7,12 @@ import ReactCrop from "react-image-crop";
 import {
     AlertTriangle,
     CalendarDays,
+    Camera,
+    Crop,
     Download,
     FileArchive,
     ImageIcon,
+    ImagePlus,
     Loader2,
     Send,
     Sparkles,
@@ -18,9 +21,11 @@ import {
     Upload,
 } from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
+import { isAnyImageFile } from "../../app/lib/uploadMediaClient";
 import { AuthGate } from "../AuthGate";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, ErrorState, FeedbackMessage, SectionHeading } from "../DashboardUI";
+import { MobilePhotoCropModal } from "../inventory/MobilePhotoCropModal";
 import { DateTime12HourISTPicker, istISOFromNow } from "../client/ScheduleOnCalendarBox";
 import { formatINR } from "../../app/lib/pricing";
 import {
@@ -318,6 +323,9 @@ export function ProductStudio({ role = "client", taskId = "", channel = "", work
     const [cropMode, setCropMode] = useState(false);
     const [crop, setCrop] = useState();
     const [completedCrop, setCompletedCrop] = useState(null);
+    const [selectCropQueue, setSelectCropQueue] = useState([]);
+    const [selectCropTotal, setSelectCropTotal] = useState(0);
+    const [quickCropImageId, setQuickCropImageId] = useState("");
     const cropImageRef = useRef(null);
 
     const featuredProducts = useMemo(() => {
@@ -473,13 +481,59 @@ export function ProductStudio({ role = "client", taskId = "", channel = "", work
     };
 
     const handleImages = async (event) => {
-        const files = Array.from(event.target.files || []).filter((file) => file.type.startsWith("image/")).slice(0, 50);
+        const rawFiles = Array.from(event.target.files || []);
+        event.target.value = "";
+        const files = rawFiles.filter(isAnyImageFile).slice(0, 50);
+        if (!files.length) return;
         const nextImages = await Promise.all(files.map(fileToImage));
+        if (photosOnlyFlow) {
+            // Immediately open the mobile cropper right when photos are picked/snapped
+            setQuickCropImageId("");
+            setSelectCropQueue(nextImages);
+            setSelectCropTotal(nextImages.length);
+            return;
+        }
         setImages((current) => [...current, ...nextImages].slice(0, 50));
         setMessage({
             type: "success",
             text: "Images uploaded. Upload inventory too, then click Match Images with AI.",
         });
+    };
+
+    const finishSelectCrop = (finalUrl, wasCropped) => {
+        if (quickCropImageId) {
+            updateUploadedImage(quickCropImageId, { url: finalUrl, edited: wasCropped || true });
+            setQuickCropImageId("");
+            setMessage({ type: "success", text: "Photo cropped and ready for inventory." });
+            return;
+        }
+        const [head, ...rest] = selectCropQueue;
+        if (!head) return;
+        setImages((current) => [...current, { ...head, url: finalUrl, edited: wasCropped }].slice(0, 50));
+        setSelectCropQueue(rest);
+        if (!rest.length) {
+            setSelectCropTotal(0);
+            setMessage({
+                type: "success",
+                text: "Photo ready! Enter the price below each photo, then click Create Inventory List with AI.",
+            });
+        }
+    };
+
+    const cancelSelectCrop = () => {
+        if (quickCropImageId) {
+            setQuickCropImageId("");
+            return;
+        }
+        if (selectCropQueue.length) {
+            setImages((current) => [...current, ...selectCropQueue].slice(0, 50));
+        }
+        setSelectCropQueue([]);
+        setSelectCropTotal(0);
+    };
+
+    const removeUploadedPhoto = (imageId) => {
+        setImages((current) => current.filter((img) => img.id !== imageId));
     };
 
     const updateImagePrice = (imageId, price) => {
@@ -1114,33 +1168,61 @@ export function ProductStudio({ role = "client", taskId = "", channel = "", work
                             <section className="dashboard-panel p-6">
                                 <SectionHeading
                                     title="Upload Photos + Prices"
-                                    description="Upload product photos and enter the price below each photo. ORVA will create a draft inventory list for review."
+                                    description="Take a photo with your camera or choose from your gallery. Crop right away, enter the price, and ORVA creates your AI inventory list."
                                 />
-                                <label className="flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--accent)] bg-[var(--accent-light)] px-5 py-10 text-center transition hover:-translate-y-0.5 hover:bg-white hover:shadow-xl hover:shadow-[rgba(27,79,216,0.12)]">
-                                    <ImageIcon className="h-8 w-8 text-[var(--accent)]" />
-                                    <span className="mt-3 text-base font-bold text-[var(--ink)]">Tap to add product photos</span>
-                                    <span className="mt-1 text-sm leading-5 text-[var(--mid)]">Use phone gallery or camera, then enter the price below each photo.</span>
-                                    <input type="file" accept="image/*,.heic,.heif" multiple className="hidden" onChange={handleImages} />
-                                </label>
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                    <label className="flex min-h-[124px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--accent-light)] px-5 py-6 text-center transition hover:-translate-y-0.5 hover:bg-white hover:shadow-xl hover:shadow-[rgba(27,79,216,0.12)]">
+                                        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md">
+                                            <Camera className="h-6 w-6" />
+                                        </span>
+                                        <span className="mt-3 text-base font-extrabold text-[var(--ink)]">Take Photo with Camera</span>
+                                        <span className="mt-0.5 text-xs text-[var(--mid)]">Snap &amp; crop right away</span>
+                                        <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleImages} />
+                                    </label>
+                                    <label className="flex min-h-[124px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-[var(--surface)] px-5 py-6 text-center transition hover:-translate-y-0.5 hover:border-[var(--accent)] hover:bg-white hover:shadow-lg">
+                                        <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-md">
+                                            <ImagePlus className="h-6 w-6" />
+                                        </span>
+                                        <span className="mt-3 text-base font-extrabold text-[var(--ink)]">Choose from Gallery</span>
+                                        <span className="mt-0.5 text-xs text-[var(--mid)]">Select 1 or more photos &amp; crop</span>
+                                        <input type="file" accept="image/*,.heic,.heif" multiple className="hidden" onChange={handleImages} />
+                                    </label>
+                                </div>
                                 {images.length ? (
                                     <>
                                         <div className="mt-5 grid gap-4 md:grid-cols-3 xl:grid-cols-4">
                                             {images.map((image) => (
                                                 <div key={image.id} className="rounded-xl border border-[var(--border)] bg-white p-3">
-                                                    <button
-                                                        type="button"
-                                                        className="group relative block aspect-square w-full overflow-hidden rounded-lg bg-cover bg-center text-left"
-                                                        style={{ backgroundImage: `url(${image.url})` }}
-                                                        onClick={() => setActiveImageId(image.id)}
-                                                        aria-label={`Edit ${image.name}`}
-                                                    >
-                                                        <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-3 pt-10 text-xs font-bold text-white opacity-0 transition group-hover:opacity-100">
-                                                            Click to enlarge and edit
-                                                        </span>
-                                                    </button>
+                                                    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-[var(--surface)]">
+                                                        <button
+                                                            type="button"
+                                                            className="group relative block h-full w-full bg-contain bg-center bg-no-repeat text-left"
+                                                            style={{ backgroundImage: `url(${image.url})` }}
+                                                            onClick={() => setActiveImageId(image.id)}
+                                                            aria-label={`Edit ${image.name}`}
+                                                        />
+                                                        <div className="absolute bottom-2 right-2 flex gap-1.5">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setQuickCropImageId(image.id)}
+                                                                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-slate-900/85 px-2.5 py-1 text-xs font-bold text-white shadow"
+                                                            >
+                                                                <Crop className="h-3 w-3" />
+                                                                Crop
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => removeUploadedPhoto(image.id)}
+                                                                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-red-600/90 text-white shadow"
+                                                                aria-label={`Delete ${image.name}`}
+                                                            >
+                                                                <Trash2 className="h-3 w-3" />
+                                                            </button>
+                                                        </div>
+                                                    </div>
                                                     <p className="mt-3 truncate text-sm font-semibold text-[var(--ink)]">{image.name}</p>
-                                                    <button type="button" className="btn-secondary mt-3 w-full px-3 py-2 text-xs" onClick={() => setActiveImageId(image.id)}>
-                                                        Edit / enhance photo
+                                                    <button type="button" className="btn-secondary mt-2 w-full px-3 py-2 text-xs" onClick={() => setActiveImageId(image.id)}>
+                                                        Enhance / Filters
                                                     </button>
                                                     <label className="mt-3 block text-xs font-bold uppercase tracking-[0.12em] text-[var(--muted)]">
                                                         Price
@@ -1533,6 +1615,17 @@ export function ProductStudio({ role = "client", taskId = "", channel = "", work
                             {saving ? "Uploading..." : "Upload Product List"}
                         </button>
                     </div>
+                ) : null}
+                {(quickCropImageId || selectCropQueue.length > 0) ? (
+                    <MobilePhotoCropModal
+                        imageUrl={(quickCropImageId ? images.find((img) => img.id === quickCropImageId)?.url : selectCropQueue[0]?.url) || ""}
+                        fileName={(quickCropImageId ? images.find((img) => img.id === quickCropImageId)?.name : selectCropQueue[0]?.name) || "product.jpg"}
+                        queuePosition={quickCropImageId ? 1 : Math.max(1, selectCropTotal - selectCropQueue.length + 1)}
+                        queueTotal={quickCropImageId ? 1 : Math.max(1, selectCropTotal)}
+                        onConfirm={finishSelectCrop}
+                        onSkip={(url) => finishSelectCrop(url, false)}
+                        onCancel={cancelSelectCrop}
+                    />
                 ) : null}
             </DashboardShell>
         </AuthGate>
