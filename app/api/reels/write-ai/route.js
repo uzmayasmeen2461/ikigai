@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser } from "../../../lib/supabaseServer";
+import { createSupabaseUserClient, getAuthenticatedUser } from "../../../lib/supabaseServer";
 import { formatINR } from "../../../lib/pricing";
+import { buildSeoHashtags, loadBusinessSeoName, seoPromptGuidelines } from "../../../lib/socialSeo";
 
 export const runtime = "nodejs";
 
@@ -27,20 +28,30 @@ function parseJsonObject(text = "") {
     }
 }
 
-function fallbackReelCopy({ name = "ORVA Reel", price = "" } = {}) {
+function fallbackReelCopy({ name = "ORVA Reel", price = "", businessName = "" } = {}) {
+    const cleanName = cleanText(name, 80) || "ORVA Reel";
     const priceText = price ? ` at ${formatINR(price)}` : "";
+    const seoTags = buildSeoHashtags({
+        product: { product_name: cleanName },
+        caption: cleanName,
+        businessName,
+        platform: "instagram",
+        format: "reel",
+        targetCount: 7,
+    });
     return {
         configured: false,
-        hook: "New arrival for you",
-        title: cleanText(name, 80) || "ORVA Reel",
-        caption: `${cleanText(name, 80) || "This product"} is now available${priceText}.\nMessage us to order today.`,
-        hashtags: "#ShopLocal #SmallBusiness #NewArrival #ORVA",
-        cta: "DM to order",
+        seoOptimized: true,
+        hook: `${cleanName} — Must-See Showcase`,
+        title: cleanName,
+        caption: `${cleanName} is now available${priceText}.\nSave this Reel & DM or message us to order today.`,
+        hashtags: seoTags.join(" ") || "#ReelsIndia #ShopLocalIndia #SmallBusinessIndia #NewArrival",
+        cta: "Save & DM to order",
     };
 }
 
 export async function POST(request) {
-    const { user, error: authError } = await getAuthenticatedUser(request);
+    const { user, token, error: authError } = await getAuthenticatedUser(request);
     if (authError || !user) return NextResponse.json({ error: authError || "Not authenticated." }, { status: 401 });
 
     const body = await request.json().catch(() => ({}));
@@ -53,9 +64,12 @@ export async function POST(request) {
         return NextResponse.json({ error: "Could not read the reel preview frame. Upload a video and try again." }, { status: 400 });
     }
 
+    const supabase = token ? createSupabaseUserClient(token) : null;
+    const businessName = await loadBusinessSeoName(supabase, user.id);
+
     if (!process.env.OPENAI_API_KEY) {
         return NextResponse.json({
-            ...fallbackReelCopy({ name, price }),
+            ...fallbackReelCopy({ name, price, businessName }),
             warning: "AI video-frame reading is not configured. Add OPENAI_API_KEY to enable reel-specific captions.",
         });
     }
@@ -75,15 +89,17 @@ export async function POST(request) {
                         {
                             type: "input_text",
                             text: [
-                                "You write short reel copy for ORVA, a local-business inventory-to-digital-presence SaaS.",
-                                "Analyze this frame from the uploaded reel and write content that matches what is visibly shown.",
+                                "You write short, SEO-optimized Reel copy for ORVA, a local-business inventory-to-digital-presence SaaS.",
+                                "Analyze this frame from the uploaded reel and write search-friendly content that matches what is visibly shown.",
                                 "Do not claim details that are not visible. Do not mention AI. Keep it suitable for an Indian local business.",
+                                seoPromptGuidelines({ channel: "instagram", format: "reel", businessName }),
                                 "Return only valid JSON in this shape:",
                                 '{"title":"","hook":"","caption":"","hashtags":"","cta":""}',
                                 "",
                                 "Known user-entered context:",
                                 `Title/name: ${name || "Not provided"}`,
                                 `Price/offer: ${price ? formatINR(price) : "Not provided"}`,
+                                businessName ? `Business Name: ${businessName}` : "",
                                 currentCaption ? `Existing caption draft to improve: ${currentCaption}` : "",
                             ].filter(Boolean).join("\n"),
                         },
@@ -109,14 +125,27 @@ export async function POST(request) {
             ?.trim() ||
         "";
     const parsed = parseJsonObject(outputText);
-    const fallback = fallbackReelCopy({ name, price });
+    const fallback = fallbackReelCopy({ name, price, businessName });
+    const finalTitle = cleanText(parsed.title, 80) || fallback.title;
+    const finalCaption = String(parsed.caption || fallback.caption).trim().slice(0, 700);
+    const rawTags = cleanText(parsed.hashtags, 200) || "";
+    const extraTags = buildSeoHashtags({
+        product: { product_name: finalTitle },
+        caption: `${finalTitle} ${finalCaption} ${rawTags}`,
+        businessName,
+        platform: "instagram",
+        format: "reel",
+        targetCount: 7,
+    });
+    const combinedTags = cleanText(`${rawTags} ${extraTags.join(" ")}`, 220) || fallback.hashtags;
 
     return NextResponse.json({
         configured: true,
-        title: cleanText(parsed.title, 80) || fallback.title,
+        seoOptimized: true,
+        title: finalTitle,
         hook: cleanText(parsed.hook, 90) || fallback.hook,
-        caption: String(parsed.caption || fallback.caption).trim().slice(0, 700),
-        hashtags: cleanText(parsed.hashtags, 180) || fallback.hashtags,
-        cta: cleanText(parsed.cta, 40) || fallback.cta,
+        caption: finalCaption,
+        hashtags: combinedTags,
+        cta: cleanText(parsed.cta, 45) || fallback.cta,
     });
 }

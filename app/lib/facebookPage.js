@@ -1,4 +1,5 @@
 import { buildFacebookPageCaption } from "./inventory";
+import { buildFacebookVideoTitle, optimizeSocialCaptionForSeo } from "./socialSeo";
 
 export const facebookPagePermissionMessage = "Facebook Page publishing requires pages_manage_posts, pages_read_engagement, and pages_show_list. Please update Meta Login permissions and reconnect.";
 const facebookAmbiguousPublishMessage = "Facebook accepted the publish request but returned a delayed confirmation warning. Please check your Facebook Page; the post may already be live.";
@@ -47,8 +48,17 @@ async function graphPost(url, params) {
     return result;
 }
 
-export async function publishProductToFacebookPage({ product, connection, mockMode = false, caption: captionOverride = "", allowEmptyCaption = false }) {
-    const caption = String(captionOverride || "").trim() || (allowEmptyCaption ? "" : buildFacebookPageCaption(product));
+export async function publishProductToFacebookPage({ product, connection, mockMode = false, caption: captionOverride = "", allowEmptyCaption = false, businessName = "" }) {
+    const rawCaption = String(captionOverride || "").trim() || (allowEmptyCaption ? "" : buildFacebookPageCaption(product));
+    const resolvedBusiness = businessName || connection?.external_account_name || product?.business_name || "";
+    const caption = optimizeSocialCaptionForSeo({
+        caption: rawCaption,
+        product,
+        businessName: resolvedBusiness,
+        platform: "facebook",
+        format: "post",
+        allowEmptyCaption,
+    });
     if (mockMode) {
         return { externalPostId: mockExternalPostId(product.id), caption, mock: true };
     }
@@ -86,16 +96,29 @@ export async function publishProductToFacebookPage({ product, connection, mockMo
     }
 }
 
-export async function publishProductReelToFacebookPage({ product, connection, mockMode = false, caption: captionOverride = "" }) {
-    const caption = String(captionOverride || "").trim() || [
+export async function publishProductReelToFacebookPage({ product, connection, mockMode = false, caption: captionOverride = "", businessName = "" }) {
+    const rawCaption = String(captionOverride || "").trim() || [
         product.reel_hook,
         product.reel_caption || buildFacebookPageCaption(product),
         product.reel_cta,
         product.reel_hashtags,
     ].filter(Boolean).join("\n\n");
+    const resolvedBusiness = businessName || connection?.external_account_name || product?.business_name || "";
+    const caption = optimizeSocialCaptionForSeo({
+        caption: rawCaption,
+        product,
+        businessName: resolvedBusiness,
+        platform: "facebook",
+        format: "reel",
+    });
+    const seoTitle = buildFacebookVideoTitle({
+        product,
+        caption,
+        businessName: resolvedBusiness,
+    });
 
     if (mockMode) {
-        return { externalPostId: `${mockExternalPostId(product.id)}-reel`, caption, mock: true };
+        return { externalPostId: `${mockExternalPostId(product.id)}-reel`, caption, title: seoTitle, mock: true };
     }
 
     const pageId = connection?.external_account_id;
@@ -112,17 +135,27 @@ export async function publishProductReelToFacebookPage({ product, connection, mo
         file_url: product.reel_video_url,
         description: caption,
     });
+    if (seoTitle) {
+        params.set("title", seoTitle);
+    }
 
     const result = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/videos`, params);
-    return { externalPostId: result.id, caption, mock: false };
+    return { externalPostId: result.id, caption, title: seoTitle, mock: false };
 }
 
-export async function publishCarouselToFacebookPage({ imageUrls = [], caption = "", connection, mockMode = false }) {
+export async function publishCarouselToFacebookPage({ imageUrls = [], caption = "", connection, mockMode = false, product = {}, businessName = "" }) {
     const cleanUrls = (imageUrls || []).filter((url) => typeof url === "string" && url.trim()).slice(0, 10);
     if (cleanUrls.length < 2) {
         throw new Error("Select at least 2 images to publish a Facebook multi-photo carousel post.");
     }
-    const cleanCaption = String(caption || "").trim();
+    const resolvedBusiness = businessName || connection?.external_account_name || product?.business_name || "";
+    const cleanCaption = optimizeSocialCaptionForSeo({
+        caption: String(caption || "").trim(),
+        product,
+        businessName: resolvedBusiness,
+        platform: "facebook",
+        format: "carousel",
+    });
     if (mockMode) {
         return { externalPostId: `${mockExternalPostId(Date.now())}-carousel`, caption: cleanCaption, mock: true };
     }
@@ -170,11 +203,21 @@ export async function publishStoryToFacebookPage({ mediaUrl = "", mediaKind = "i
     }
 
     if (mediaKind === "video") {
+        const resolvedBusiness = connection?.external_account_name || "";
+        const seoCaption = optimizeSocialCaptionForSeo({
+            caption: String(caption || "").trim(),
+            businessName: resolvedBusiness,
+            platform: "facebook",
+            format: "reel",
+            allowEmptyCaption: true,
+        });
+        const seoTitle = buildFacebookVideoTitle({ caption: seoCaption, businessName: resolvedBusiness });
         const params = new URLSearchParams({
             access_token: pageAccessToken,
             file_url: mediaUrl,
-            description: String(caption || "").trim(),
+            description: seoCaption,
         });
+        if (seoTitle) params.set("title", seoTitle);
         const result = await graphPost(`https://graph.facebook.com/${facebookGraphVersion()}/${pageId}/videos`, params);
         return { externalPostId: result.id, mock: false };
     }

@@ -94,7 +94,7 @@ async function saveGeneratedUpdateContent(supabase, { userId, product, change })
 async function loadConnection(supabase, userId, channel) {
     const { data, error } = await supabase
         .from("social_connections")
-        .select("external_account_id, access_token, status")
+        .select("external_account_id, external_account_name, access_token, status")
         .eq("user_id", userId)
         .eq("channel", channel)
         .maybeSingle();

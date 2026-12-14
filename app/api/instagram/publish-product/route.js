@@ -50,7 +50,7 @@ export async function POST(request) {
     const mockMode = process.env.NEXT_PUBLIC_META_MOCK_MODE === "true";
     const { data: connection } = await supabase
         .from("social_connections")
-        .select("external_account_id, access_token, status")
+        .select("external_account_id, external_account_name, access_token, status")
         .eq("user_id", user.id)
         .eq("channel", "instagram")
         .maybeSingle();

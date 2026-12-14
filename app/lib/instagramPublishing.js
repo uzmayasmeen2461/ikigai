@@ -1,4 +1,5 @@
 import { buildInstagramCaption, buildReelContent } from "./inventory";
+import { buildInstagramAltText, optimizeSocialCaptionForSeo } from "./socialSeo";
 
 export const instagramPermissionMessage = "Instagram publishing requires an Instagram professional account plus instagram_business_basic and instagram_business_content_publish permissions. Reconnect Instagram after enabling these permissions.";
 export const IG_CONTAINER_PREFIX = "ig_container:";
@@ -85,11 +86,46 @@ async function waitForInstagramMediaContainer({ containerId, accessToken, maxAtt
     throw new Error(`Instagram is still processing this ${contentType}. Please try publishing again in a minute.`);
 }
 
+async function createImageContainerWithSeoAlt({ instagramAccountId, accessToken, imageUrl, caption = "", isCarouselItem = false, altText = "" }) {
+    const buildParams = (includeAlt) => {
+        const params = new URLSearchParams({
+            image_url: imageUrl,
+            access_token: accessToken,
+        });
+        if (isCarouselItem) {
+            params.set("is_carousel_item", "true");
+        } else if (caption) {
+            params.set("caption", caption);
+        }
+        if (includeAlt && altText) {
+            params.set("alt_text", altText);
+        }
+        return params;
+    };
+
+    try {
+        return await graphPost(`${instagramAccountId}/media`, buildParams(Boolean(altText)));
+    } catch (error) {
+        if (altText && /alt_text|unknown|unsupported|invalid parameter/i.test(String(error?.message || ""))) {
+            return graphPost(`${instagramAccountId}/media`, buildParams(false));
+        }
+        throw error;
+    }
+}
+
 /**
  * Phase 1 (non-blocking, ~1-2s): Uploads a Reel video URL to Instagram and returns its container ID.
  */
-export async function createInstagramReelContainer({ product, connection, mockMode = false, caption: captionOverride = "" }) {
-    const caption = String(captionOverride || "").trim() || buildInstagramReelCaption(product);
+export async function createInstagramReelContainer({ product, connection, mockMode = false, caption: captionOverride = "", businessName = "" }) {
+    const rawCaption = String(captionOverride || "").trim() || buildInstagramReelCaption(product);
+    const resolvedBusiness = businessName || connection?.external_account_name || product?.business_name || "";
+    const caption = optimizeSocialCaptionForSeo({
+        caption: rawCaption,
+        product,
+        businessName: resolvedBusiness,
+        platform: "instagram",
+        format: "reel",
+    });
     if (mockMode) {
         return { externalPostId: `${mockExternalPostId(product.id)}-reel`, caption, mock: true };
     }
@@ -197,9 +233,19 @@ export async function verifyInstagramConnection({ connection, mockMode = false }
     }));
 }
 
-export async function publishProductToInstagram({ product, connection, mockMode = false, caption: captionOverride = "", allowEmptyCaption = false }) {
-    const caption = String(captionOverride || "").trim() || (allowEmptyCaption ? "" : buildInstagramCaption(product));
-    if (mockMode) return { externalPostId: mockExternalPostId(product.id), caption, mock: true };
+export async function publishProductToInstagram({ product, connection, mockMode = false, caption: captionOverride = "", allowEmptyCaption = false, businessName = "" }) {
+    const rawCaption = String(captionOverride || "").trim() || (allowEmptyCaption ? "" : buildInstagramCaption(product));
+    const resolvedBusiness = businessName || connection?.external_account_name || product?.business_name || "";
+    const caption = optimizeSocialCaptionForSeo({
+        caption: rawCaption,
+        product,
+        businessName: resolvedBusiness,
+        platform: "instagram",
+        format: "post",
+        allowEmptyCaption,
+    });
+    const altText = buildInstagramAltText({ product, caption, businessName: resolvedBusiness });
+    if (mockMode) return { externalPostId: mockExternalPostId(product.id), caption, altText, mock: true };
 
     const instagramAccountId = connection?.external_account_id;
     const accessToken = connection?.access_token;
@@ -207,11 +253,13 @@ export async function publishProductToInstagram({ product, connection, mockMode 
     if (!instagramAccountId || !accessToken) throw new Error(`${instagramPermissionMessage} Connect Instagram Business before publishing.`);
     if (!imageUrl || imageUrl.startsWith("data:")) throw new Error("Instagram requires a publicly accessible product image URL before publishing.");
 
-    const container = await graphPost(`${instagramAccountId}/media`, new URLSearchParams({
-        image_url: imageUrl,
+    const container = await createImageContainerWithSeoAlt({
+        instagramAccountId,
+        accessToken,
+        imageUrl,
         caption,
-        access_token: accessToken,
-    }));
+        altText,
+    });
     if (!container.id) throw new Error(`${instagramPermissionMessage} Instagram did not return a media container ID.`);
     await waitForInstagramMediaContainer({ containerId: container.id, accessToken, contentType: "post" });
     const published = await graphPost(`${instagramAccountId}/media_publish`, new URLSearchParams({
@@ -219,7 +267,7 @@ export async function publishProductToInstagram({ product, connection, mockMode 
         access_token: accessToken,
     }));
     if (!published.id) throw new Error(`${instagramPermissionMessage} Instagram did not return a published post ID.`);
-    return { externalPostId: published.id, caption, mock: false };
+    return { externalPostId: published.id, caption, altText, mock: false };
 }
 
 export function buildInstagramReelCaption(product = {}) {
@@ -237,11 +285,12 @@ export async function publishProductReelToInstagram({
     connection,
     mockMode = false,
     caption: captionOverride = "",
+    businessName = "",
     allowAsyncPending = false,
     maxWaitMs = 5000,
     onContainerCreated = null,
 }) {
-    const created = await createInstagramReelContainer({ product, connection, mockMode, caption: captionOverride });
+    const created = await createInstagramReelContainer({ product, connection, mockMode, caption: captionOverride, businessName });
     if (created.mock) return created;
 
     if (typeof onContainerCreated === "function") {
@@ -277,12 +326,19 @@ export async function publishProductReelToInstagram({
     return { externalPostId: published.id, caption: created.caption, mock: false };
 }
 
-export async function publishCarouselToInstagram({ imageUrls = [], caption = "", connection, mockMode = false }) {
+export async function publishCarouselToInstagram({ imageUrls = [], caption = "", connection, mockMode = false, product = {}, businessName = "" }) {
     const cleanUrls = (imageUrls || []).filter((url) => typeof url === "string" && url.trim()).slice(0, 10);
     if (cleanUrls.length < 2) {
         throw new Error("Select at least 2 images to publish an Instagram Carousel.");
     }
-    const cleanCaption = String(caption || "").trim();
+    const resolvedBusiness = businessName || connection?.external_account_name || product?.business_name || "";
+    const cleanCaption = optimizeSocialCaptionForSeo({
+        caption: String(caption || "").trim(),
+        product,
+        businessName: resolvedBusiness,
+        platform: "instagram",
+        format: "carousel",
+    });
     if (mockMode) {
         return { externalPostId: `${mockExternalPostId(Date.now())}-carousel`, caption: cleanCaption, mock: true };
     }
@@ -299,12 +355,22 @@ export async function publishCarouselToInstagram({ imageUrls = [], caption = "",
     }
 
     const childIds = [];
-    for (const imageUrl of cleanUrls) {
-        const child = await graphPost(`${instagramAccountId}/media`, new URLSearchParams({
-            image_url: imageUrl,
-            is_carousel_item: "true",
-            access_token: accessToken,
-        }));
+    for (let index = 0; index < cleanUrls.length; index += 1) {
+        const imageUrl = cleanUrls[index];
+        const slideAlt = buildInstagramAltText({
+            product,
+            caption: cleanCaption,
+            businessName: resolvedBusiness,
+            slideIndex: index + 1,
+            totalSlides: cleanUrls.length,
+        });
+        const child = await createImageContainerWithSeoAlt({
+            instagramAccountId,
+            accessToken,
+            imageUrl,
+            isCarouselItem: true,
+            altText: slideAlt,
+        });
         if (!child.id) {
             throw new Error("Instagram did not return an item ID for one of the carousel slides.");
         }

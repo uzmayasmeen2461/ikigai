@@ -321,7 +321,7 @@ async function connectionFor(supabase, userId, channel) {
     const lookup = channel === "facebook_page" ? "facebook" : channel;
     const { data } = await supabase
         .from("social_connections")
-        .select("external_account_id, access_token, status")
+        .select("external_account_id, external_account_name, access_token, status")
         .eq("user_id", userId)
         .eq("channel", lookup)
         .maybeSingle();

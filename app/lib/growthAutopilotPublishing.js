@@ -71,7 +71,7 @@ export async function publishGrowthAutopilotItem({ supabase, userId, item, allow
 
     const { data: connection } = await supabase
         .from("social_connections")
-        .select("external_account_id, access_token, status")
+        .select("external_account_id, external_account_name, access_token, status")
         .eq("user_id", userId)
         .eq("channel", targetChannel)
         .maybeSingle();
@@ -94,9 +94,14 @@ export async function publishGrowthAutopilotItem({ supabase, userId, item, allow
         if (slideUrls.length < 2) {
             throw new Error("Scheduled carousel needs at least 2 slide images.");
         }
+        const carouselProduct = product || {
+            product_name: item.title || "",
+            category: snapshot.category || "",
+            price: snapshot.price || 0,
+        };
         result = targetChannel === "instagram"
-            ? await publishCarouselToInstagram({ imageUrls: slideUrls, caption, connection, mockMode })
-            : await publishCarouselToFacebookPage({ imageUrls: slideUrls, caption, connection, mockMode });
+            ? await publishCarouselToInstagram({ imageUrls: slideUrls, caption, connection, mockMode, product: carouselProduct })
+            : await publishCarouselToFacebookPage({ imageUrls: slideUrls, caption, connection, mockMode, product: carouselProduct });
     } else if (format === "story") {
         const mediaUrl = snapshot.mediaUrl || snapshot.image_url || product?.cleaned_image_url || product?.image_url || "";
         const mediaKind = snapshot.mediaKind === "video" ? "video" : "image";
@@ -111,6 +116,8 @@ export async function publishGrowthAutopilotItem({ supabase, userId, item, allow
             id: product?.id || item.id,
             product_name: item.title || product?.product_name || "ORVA Reel",
             name: item.title || product?.name || "ORVA Reel",
+            category: product?.category || snapshot.category || "",
+            notes: product?.notes || product?.description || "",
             price: product?.price || snapshot.price || 0,
             reel_video_url: videoUrl,
             reel_caption: caption,

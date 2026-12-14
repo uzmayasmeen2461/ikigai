@@ -10,6 +10,7 @@ import {
     productStock,
 } from "../../../lib/inventory";
 import { formatINR } from "../../../lib/pricing";
+import { loadBusinessSeoName, optimizeSocialCaptionForSeo, seoPromptGuidelines } from "../../../lib/socialSeo";
 
 const allowedChannels = new Set(["facebook", "facebook_page", "instagram", "whatsapp"]);
 
@@ -72,23 +73,36 @@ export async function POST(request) {
     if (error) return NextResponse.json({ error: error.message || "Could not load product." }, { status: 500 });
     if (!product || (product.user_id || product.client_id) !== user.id) return NextResponse.json({ error: "Product not found." }, { status: 404 });
 
+    const businessName = await loadBusinessSeoName(supabase, user.id);
+
     if (!process.env.OPENAI_API_KEY) {
+        const rawFallback = fallbackCopy(product, channel);
         return NextResponse.json({
             configured: false,
-            copy: fallbackCopy(product, channel),
+            seoOptimized: channel !== "whatsapp",
+            copy: channel === "whatsapp"
+                ? rawFallback
+                : optimizeSocialCaptionForSeo({
+                    caption: rawFallback,
+                    product,
+                    businessName,
+                    platform: channel === "instagram" ? "instagram" : "facebook",
+                    format: "post",
+                }),
             warning: "AI writing is not configured. Add OPENAI_API_KEY to enable live AI generation.",
         });
     }
 
     const prompt = [
-        "You write short, conversion-friendly product copy for ORVA, a local-business inventory-to-digital-presence SaaS.",
+        "You write short, SEO-optimized, conversion-friendly product copy for ORVA, a local-business inventory-to-digital-presence SaaS.",
         `Channel: ${channel}.`,
         "Write only the final caption/copy. No markdown headings. No explanations.",
         "Keep it clear, human, and suitable for a small Indian local business.",
         "Do not promise discounts or availability that is not in the product data.",
-        channel === "instagram" ? "Instagram: include a clean CTA and 3-6 relevant hashtags." : "",
-        channel === "facebook" || channel === "facebook_page" ? "Facebook: write a page post with price, stock status, and message-to-order CTA." : "",
-        channel === "whatsapp" ? "WhatsApp: write catalog-ready product text with product code, price, status, and order instruction." : "",
+        channel === "whatsapp"
+            ? "WhatsApp: write catalog-ready product text with product code, price, status, and order instruction."
+            : seoPromptGuidelines({ channel, format: "post", businessName }),
+        channel === "facebook" || channel === "facebook_page" ? "Facebook: write a searchable page post with price, stock status, and message-to-order CTA." : "",
         "",
         "Product data:",
         `Name: ${productName(product)}`,
@@ -98,6 +112,7 @@ export async function POST(request) {
         `Stock: ${productStock(product)}`,
         `Status: ${formatInventoryStatus(product.status)}`,
         `Notes: ${productNotes(product) || "None"}`,
+        businessName ? `Business Name: ${businessName}` : "",
         currentText ? `Current draft to improve:\n${currentText}` : `Default draft:\n${baseCopy(product, channel)}`,
     ].filter(Boolean).join("\n");
 
@@ -127,5 +142,16 @@ export async function POST(request) {
             ?.join("\n")
             ?.trim();
 
-    return NextResponse.json({ configured: true, copy: outputText || fallbackCopy(product, channel) });
+    const rawCopy = outputText || fallbackCopy(product, channel);
+    const finalCopy = channel === "whatsapp"
+        ? rawCopy
+        : optimizeSocialCaptionForSeo({
+            caption: rawCopy,
+            product,
+            businessName,
+            platform: channel === "instagram" ? "instagram" : "facebook",
+            format: "post",
+        });
+
+    return NextResponse.json({ configured: true, seoOptimized: channel !== "whatsapp", copy: finalCopy });
 }

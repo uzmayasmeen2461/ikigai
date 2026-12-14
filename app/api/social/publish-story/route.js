@@ -65,7 +65,7 @@ export async function POST(request) {
     const mockMode = process.env.NEXT_PUBLIC_META_MOCK_MODE === "true";
     const { data: connectionRows } = await supabase
         .from("social_connections")
-        .select("channel, external_account_id, access_token, status")
+        .select("channel, external_account_id, external_account_name, access_token, status")
         .eq("user_id", user.id)
         .in("channel", ["instagram", "facebook"]);
 

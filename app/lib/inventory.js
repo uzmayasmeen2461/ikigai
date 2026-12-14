@@ -1,4 +1,5 @@
 import { formatINR } from "./pricing";
+import { buildSeoHashtags } from "./socialSeo";
 
 export const inventoryStatuses = ["in_stock", "low_stock", "out_of_stock", "hidden"];
 
@@ -77,54 +78,59 @@ export function buildWhatsAppText(product = {}) {
 
 export function buildInstagramCaption(product = {}) {
     const name = productName(product);
+    const category = cleanText(product.category || "");
+    const notes = productNotes(product);
     const status = product.status || "in_stock";
-    const categoryTags = product.category
-        ? String(product.category)
-            .split(/\s+/)
-            .filter(Boolean)
-            .map((part) => `#${part.replace(/[^a-z0-9]/gi, "")}`)
-            .filter((tag) => tag.length > 1)
-        : [];
+    const headline = category
+        ? `${name} — ${category}${status === "out_of_stock" ? " (Restocking Soon)" : " Available Now"}`
+        : `${name}${status === "out_of_stock" ? " — Restocking Soon" : " — Available Now"}`;
+    const seoTags = buildSeoHashtags({ product, caption: headline, platform: "instagram", format: "post", targetCount: 7 });
 
     return [
-        status === "out_of_stock" ? "Sold out for now" : "New Arrival ✨",
-        `${name} ${status === "out_of_stock" ? "is currently out of stock." : "available now."}`,
+        headline,
+        notes || `Explore quality ${category ? `${category.toLowerCase()} — ` : ""}${name} ready to order.`,
         `Price: ${formatINR(product.price || 0)}`,
-        status === "out_of_stock" ? "DM us to get notified when it is back." : "DM to order.",
-        ["#NewArrival", "#Shopping", "#LocalBusiness", ...categoryTags].join(" "),
-    ].join("\n");
+        status === "out_of_stock" ? "DM us to get notified as soon as it is back in stock." : "DM or WhatsApp us to order today.",
+        seoTags.join(" "),
+    ].filter(Boolean).join("\n");
 }
 
 export function buildReelContent(product = {}) {
     const name = productName(product);
+    const category = cleanText(product.category || "");
+    const notes = productNotes(product);
     const price = formatINR(product.price || 0);
-    const categoryTag = product.category ? `#${String(product.category).replace(/[^a-z0-9]/gi, "")}` : "";
-    const hashtags = ["#ShopLocal", "#SmallBusiness", "#NewArrival", "#ORVA", categoryTag]
-        .filter(Boolean)
-        .join(" ");
+    const hook = category ? `${name} — Best ${category} Pick` : `${name} — Must-See Showcase`;
+    const seoTags = buildSeoHashtags({ product, caption: `${hook} ${notes}`, platform: "instagram", format: "reel", targetCount: 7 });
 
     return {
-        reel_hook: "New arrival for you ✨",
+        reel_hook: hook,
         reel_caption: [
-            `${name} is now available at ${price}.`,
-            "Perfect choice for your daily needs.",
-            "Message us to order or visit our store today.",
+            `${name}${category ? ` (${category})` : ""} is now available at ${price}.`,
+            notes || "Premium quality, ready to order directly from our store.",
+            "Save this Reel & DM or WhatsApp us to order today.",
         ].join("\n"),
-        reel_hashtags: hashtags,
-        reel_cta: "DM to order",
+        reel_hashtags: seoTags.join(" "),
+        reel_cta: "Save & DM to order",
     };
 }
 
 export function buildFacebookPageCaption(product = {}) {
+    const name = productName(product);
+    const category = cleanText(product.category || "");
+    const notes = productNotes(product);
+    const headline = category ? `${name} | ${category} Available Now` : `${name} — Available Now`;
+    const seoTags = buildSeoHashtags({ product, caption: `${headline} ${notes}`, platform: "facebook", format: "post", targetCount: 7 });
+
     return [
-        `${productName(product)} is now available.`,
-        `Price: ${formatINR(product.price || 0)}`,
-        `Stock: ${formatInventoryStatus(product.status)}`,
+        headline,
+        notes || `Order genuine ${name} directly from our store.`,
+        `Price: ${formatINR(product.price || 0)} | Status: ${formatInventoryStatus(product.status)}`,
         "",
-        "Message us to order.",
+        "Message us on Facebook or WhatsApp to order or enquire today.",
         "",
-        "#ORVA #LocalBusiness #ShopLocal",
-    ].join("\n");
+        seoTags.join(" "),
+    ].filter((line) => line !== undefined && line !== null).join("\n");
 }
 
 export function describeProductChange(before = {}, after = {}) {
