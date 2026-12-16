@@ -118,16 +118,17 @@ export function DashboardShell({
     const [activeHref, setActiveHref] = useState(pathname);
     const [theme, setTheme] = useState("light");
 
+    const effectiveRole = trialInfo?.role === "admin" ? "admin" : role;
     const navItems = useMemo(() => {
-        const list = navConfig[role] || navConfig.client;
-        if (role !== "client") return list;
+        const list = navConfig[effectiveRole] || navConfig.client;
+        if (effectiveRole !== "client") return list;
         const allowBusinessPro = Boolean(trialInfo?.businessProEnabled || trialInfo?.role === "admin");
         return list.filter((item) => !item.requiresBusinessPro || allowBusinessPro);
-    }, [role, trialInfo?.businessProEnabled, trialInfo?.role]);
+    }, [effectiveRole, trialInfo?.businessProEnabled, trialInfo?.role]);
     const mobileNavItems = useMemo(() => {
-        if (role !== "client") return navItems.slice(0, 4);
+        if (effectiveRole !== "client") return navItems.slice(0, 4);
         return navItems.filter((item) => ["Home", "Products", "Reel Studio", "Carousel Studio", "Story Studio"].includes(item.label));
-    }, [navItems, role]);
+    }, [navItems, effectiveRole]);
 
     useEffect(() => {
         const savedTheme = window.localStorage.getItem("orva-theme");
@@ -196,7 +197,7 @@ export function DashboardShell({
                     <BrandLogo size="compact" />
                 </Link>
                 <p className="mt-2 pl-[2.75rem] text-xs font-medium text-white/45">
-                    {roleSubtitles[role] || roleSubtitles.client}
+                    {roleSubtitles[effectiveRole] || roleSubtitles.client}
                 </p>
             </div>
 
@@ -299,7 +300,7 @@ export function DashboardShell({
                                 {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                             </button>
                             <span className="badge badge-blue hidden rounded-full px-3 py-1 sm:inline-flex">
-                                {roleLabels[role] || roleLabels.client}
+                                {roleLabels[effectiveRole] || roleLabels.client}
                             </span>
                             <div className="hidden text-right md:block">
                                 <p className="text-[11px] font-medium text-[var(--muted)]">Signed in</p>

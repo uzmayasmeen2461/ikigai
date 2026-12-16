@@ -61,7 +61,7 @@ export async function POST(request) {
                 .select("role")
                 .eq("id", data.user.id)
                 .maybeSingle(),
-            2000,
+            5000,
             { data: null, error: null }
         );
         const { data: profile, error: profileError } = profileResult;
@@ -75,7 +75,7 @@ export async function POST(request) {
                 id: data.user.id,
                 email: data.user.email,
             },
-            role: normalizeRole(profile?.role || data.user.user_metadata?.role),
+            role: normalizeRole(profile?.role || data.user.app_metadata?.role || data.user.user_metadata?.role),
             session: {
                 access_token: data.session.access_token,
                 refresh_token: data.session.refresh_token,
