@@ -1090,3 +1090,122 @@ export function sampleServicePackagesCsv() {
         "TKT-JED01,Hyderabad-Jeddah Group Return Ticket,service,Flights,9964,42000,8,5,30,Person",
     ].join("\n");
 }
+
+/**
+ * Generates a crisp 1080x1080 branded JPEG product poster in the browser whenever
+ * an item (e.g. imported from Tally XML / Excel CSV or a service package) has no photo yet,
+ * so business owners can still publish straight to Instagram & Facebook immediately!
+ */
+export function generateBrandedProductPosterDataUrl(product = {}, profile = {}) {
+    if (typeof document === "undefined") return "";
+    const calc = calculateProductPricing(product);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1080;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return "";
+
+    // Rich dark sapphire-to-indigo background
+    const bg = ctx.createLinearGradient(0, 0, 1080, 1080);
+    bg.addColorStop(0, "#0b1530");
+    bg.addColorStop(0.55, "#153272");
+    bg.addColorStop(1, "#0f234c");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1080, 1080);
+
+    // Subtle soft accent glow orbs
+    const orb1 = ctx.createRadialGradient(880, 200, 20, 880, 200, 380);
+    orb1.addColorStop(0, "rgba(56, 189, 248, 0.30)");
+    orb1.addColorStop(1, "rgba(56, 189, 248, 0)");
+    ctx.fillStyle = orb1;
+    ctx.fillRect(0, 0, 1080, 1080);
+
+    const orb2 = ctx.createRadialGradient(180, 880, 20, 180, 880, 380);
+    orb2.addColorStop(0, "rgba(16, 185, 129, 0.24)");
+    orb2.addColorStop(1, "rgba(16, 185, 129, 0)");
+    ctx.fillStyle = orb2;
+    ctx.fillRect(0, 0, 1080, 1080);
+
+    const roundRect = (x, y, w, h, r) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+    };
+
+    // Inner glass card
+    roundRect(68, 68, 944, 944, 44);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.07)";
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+    ctx.stroke();
+
+    // Top business pill
+    const bizName = String(profile.showroomName || "Featured Catalog").trim().toUpperCase().slice(0, 34);
+    roundRect(118, 122, 844, 66, 33);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+    ctx.fill();
+    ctx.fillStyle = "#93c5fd";
+    ctx.font = "800 26px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(bizName, 540, 165);
+
+    // Category pill
+    const catLabel = String(product.category || "Available Now").trim().slice(0, 28);
+    ctx.fillStyle = "#34d399";
+    ctx.font = "800 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(catLabel.toUpperCase(), 540, 265);
+
+    // Product / Service Title (wrapped up to 3 crisp lines)
+    const title = String(product.name || "Featured Item").trim();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 64px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    const words = title.split(/\s+/);
+    const lines = [];
+    let current = "";
+    for (const w of words) {
+        const test = current ? `${current} ${w}` : w;
+        if (ctx.measureText(test).width > 820 && current) {
+            lines.push(current);
+            current = w;
+            if (lines.length === 2) break;
+        } else {
+            current = test;
+        }
+    }
+    if (current && lines.length < 3) lines.push(current);
+    const startY = lines.length === 1 ? 430 : lines.length === 2 ? 395 : 365;
+    lines.forEach((line, i) => {
+        ctx.fillText(line, 540, startY + i * 78);
+    });
+
+    // Price Highlight Card
+    roundRect(170, 625, 740, 185, 36);
+    const priceGrad = ctx.createLinearGradient(170, 625, 910, 810);
+    priceGrad.addColorStop(0, "#2563eb");
+    priceGrad.addColorStop(1, "#059669");
+    ctx.fillStyle = priceGrad;
+    ctx.fill();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 76px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(formatINR(calc.customerPriceInclGst), 540, 722);
+
+    ctx.fillStyle = "rgba(255,255,255,0.90)";
+    ctx.font = "700 26px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    const subPrice = `Incl. ${product.gstPct ?? 18}% GST${product.productId ? `  ·  Code: ${product.productId}` : ""}`;
+    ctx.fillText(subPrice, 540, 774);
+
+    // Bottom Order CTA Bar
+    const phone = String(profile.phone || "").trim();
+    const ctaText = phone ? `DM or WhatsApp to Order: ${phone}` : "DM or Message Us to Order Today";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.font = "700 28px -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif";
+    ctx.fillText(ctaText, 540, 915);
+
+    return canvas.toDataURL("image/jpeg", 0.92);
+}

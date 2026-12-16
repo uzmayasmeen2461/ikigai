@@ -6,6 +6,7 @@ import {
     AlertTriangle,
     ArrowRight,
     BellRing,
+    Camera,
     Check,
     CheckCircle2,
     ChevronDown,
@@ -13,12 +14,14 @@ import {
     Clock,
     Copy,
     Download,
+    ExternalLink,
     Eye,
     EyeOff,
     Film,
     Home,
     ImagePlus,
     Layers,
+    Loader2,
     MessageCircle,
     Minus,
     Package,
@@ -32,6 +35,7 @@ import {
     Share2,
     SlidersHorizontal,
     Smartphone,
+    Sparkles,
     Trash2,
     Upload,
     Users,
@@ -48,6 +52,7 @@ import {
     buildWhatsAppLink,
     calculateInvoiceTotals,
     calculateProductPricing,
+    generateBrandedProductPosterDataUrl,
     generateTallySalesVoucherXml,
     generateZohoInvoicesCsv,
     getDocTypeConfig,
@@ -96,7 +101,9 @@ function buildUniversalStarterState() {
             invoicePrefix: "ORV-26",
             uncollectedReminderDays: 2,
         },
-        products: base.products.map((p) => ({ ...p, trackStock: true })),
+        // Universal catalog comes 100% from Supabase `products` (shared with Products, Reel, Carousel & Story studios)
+        products: [],
+        productMeta: {},
     };
 }
 
@@ -126,43 +133,62 @@ function makeCartLineFromProduct(product) {
     };
 }
 
-function mapSupabaseProductToCatalogItem(row) {
+function mapSupabaseProductToCatalogItem(row, savedMeta = null) {
     const finalPrice = Math.max(0, Number(row.price || 0));
-    const gstPct = Number(row.gst_pct ?? 18);
-    const marginPct = Number(row.margin_pct ?? 15);
+    const gstPct = Number(savedMeta?.gstPct ?? row.gst_pct ?? 18);
+    const marginPct = Number(savedMeta?.marginPct ?? row.margin_pct ?? 15);
     const baseExclGst = gstPct > 0 ? round2(finalPrice / (1 + gstPct / 100)) : finalPrice;
-    const derivedCost = row.cost_price && Number(row.cost_price) > 0
-        ? Number(row.cost_price)
-        : marginPct > 0
-            ? round2(baseExclGst / (1 + marginPct / 100))
-            : baseExclGst;
+    const derivedCost = marginPct > 0 ? round2(baseExclGst / (1 + marginPct / 100)) : baseExclGst;
+
+    let costPrice = derivedCost;
+    if (savedMeta && Number.isFinite(Number(savedMeta.costPrice))) {
+        const metaSelling = calculateProductPricing({
+            costPrice: savedMeta.costPrice,
+            marginPct,
+            gstPct,
+        }).customerPriceInclGst;
+        // Keep exact saved private cost when universal price still matches (within ₹2 rounding)
+        if (Math.abs(metaSelling - finalPrice) <= 2 || finalPrice === 0) {
+            costPrice = Number(savedMeta.costPrice);
+        }
+    }
+
+    const rawImg = row.cleaned_image_url || row.image_url || "";
+    const cleanImg = rawImg && !rawImg.startsWith("data:image/svg+xml") ? rawImg : "";
 
     return {
-        id: `orva-${row.id}`,
-        orvaProductId: row.id,
-        itemType: row.item_type || "product",
-        trackStock: row.track_stock !== false,
+        id: String(row.id),
+        orvaProductId: String(row.id),
+        itemType: savedMeta?.itemType || row.item_type || "product",
+        trackStock: savedMeta?.trackStock ?? (row.track_stock !== false),
         productId: row.product_code || row.sku || String(row.id).slice(0, 6).toUpperCase(),
         name: row.product_name || row.name || "Untitled Item",
         category: row.category || "General",
-        hsn: row.hsn_sac || "8301",
-        unit: "Nos",
-        costPrice: derivedCost,
+        hsn: savedMeta?.hsn || row.hsn_sac || "8301",
+        unit: savedMeta?.unit || "Nos",
+        costPrice,
         marginPct,
-        minMarginPct: Number(row.min_margin_pct ?? 5),
+        minMarginPct: Number(savedMeta?.minMarginPct ?? row.min_margin_pct ?? 5),
         gstPct,
         stock: Number(row.stock ?? row.stock_quantity ?? 10),
         source: "ORVA Catalog",
-        imageUrl: row.cleaned_image_url || row.image_url || "",
+        imageUrl: cleanImg,
         notes: row.notes || row.description || "",
     };
 }
 
 export function BusinessProWorkspace() {
-    const [storageKey, setStorageKey] = useState("orva_business_pro_v4");
+    const [storageKey, setStorageKey] = useState("orva_business_pro_v5");
     const [state, setState] = useState(() => buildUniversalStarterState());
     const [hydrated, setHydrated] = useState(false);
+    const [loadingCatalog, setLoadingCatalog] = useState(true);
     const [syncingCatalog, setSyncingCatalog] = useState(false);
+    const [connections, setConnections] = useState({
+        instagram: false,
+        instagramName: "",
+        facebook: false,
+        facebookName: "",
+    });
     const [activeView, setActiveView] = useState("home"); // "home" | "catalog" | "sales" | "customers"
     const [showProfit, setShowProfit] = useState(true);
     const [toast, setToast] = useState(null);
@@ -174,6 +200,11 @@ export function BusinessProWorkspace() {
     const [showAddItem, setShowAddItem] = useState(false);
     const [showImportModal, setShowImportModal] = useState(false);
     const [publishItem, setPublishItem] = useState(null);
+    const [publishCaption, setPublishCaption] = useState("");
+    const [publishChannels, setPublishChannels] = useState({ instagram: true, facebook: true });
+    const [publishPosterDataUrl, setPublishPosterDataUrl] = useState("");
+    const [publishingSocial, setPublishingSocial] = useState(false);
+    const [publishResult, setPublishResult] = useState(null);
     const [newItem, setNewItem] = useState({
         productId: "",
         name: "",
@@ -188,6 +219,7 @@ export function BusinessProWorkspace() {
         imageUrl: "",
     });
     const fileInputRef = useRef(null);
+    const patchTimersRef = useRef({});
 
     // Sales / Document Builder state
     const [salesFilter, setSalesFilter] = useState("all"); // "all" | "invoices" | "quotes" | "overdue"
@@ -199,7 +231,7 @@ export function BusinessProWorkspace() {
     const [newCustName, setNewCustName] = useState("");
     const [newCustPhone, setNewCustPhone] = useState("");
     const [supplyType, setSupplyType] = useState("intra_state");
-    const [cart, setCart] = useState(() => [makeCartLineFromProduct(buildUniversalStarterState().products[0])]);
+    const [cart, setCart] = useState([]);
     const [advancePaidInput, setAdvancePaidInput] = useState("");
     const [paymentDueDate, setPaymentDueDate] = useState("2026-12-22");
     const [showItemPicker, setShowItemPicker] = useState(false);
@@ -230,95 +262,174 @@ export function BusinessProWorkspace() {
         window.__orvaBpProToast = window.setTimeout(() => setToast(null), 3400);
     };
 
-    // Hydrate per-user state + merge real shared ORVA products from Supabase
+    const fetchUniversalCatalog = async ({ showToast = false } = {}) => {
+        setLoadingCatalog(true);
+        try {
+            const token = await getAuthToken();
+            if (!token) return null;
+            const res = await fetch("/api/business-pro", {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            if (data.connections) setConnections(data.connections);
+            if (showToast) {
+                setState((prev) => {
+                    const metaMap = prev.productMeta || {};
+                    const freshProducts = (data.sharedProducts || []).map((row) =>
+                        mapSupabaseProductToCatalogItem(row, metaMap[String(row.id)])
+                    );
+                    return { ...prev, products: freshProducts };
+                });
+                notify(`Synced ${(data.sharedProducts || []).length} products from your universal ORVA catalog`);
+            }
+            return data;
+        } catch {
+            return null;
+        } finally {
+            setLoadingCatalog(false);
+        }
+    };
+
+    // Hydrate per-user workspace + load 100% live universal ORVA catalog from Supabase
     useEffect(() => {
         let active = true;
         const init = async () => {
-            let scopedKey = "orva_business_pro_v4";
-            let sharedProducts = [];
+            let scopedKey = "orva_business_pro_v5";
+            let legacyKey = "orva_business_pro_v4";
+            let rawRows = [];
 
-            try {
-                const token = await getAuthToken();
-                if (token) {
-                    const res = await fetch("/api/business-pro", {
-                        headers: { Authorization: `Bearer ${token}` },
-                        cache: "no-store",
-                    });
-                    if (res.ok) {
-                        const data = await res.json();
-                        if (data.userId) scopedKey = `orva_business_pro_v4_${data.userId}`;
-                        sharedProducts = (data.sharedProducts || []).map(mapSupabaseProductToCatalogItem);
-                    }
-                }
-            } catch {}
-
+            const apiData = await fetchUniversalCatalog();
             if (!active) return;
+
+            if (apiData?.userId) {
+                scopedKey = `orva_business_pro_v5_${apiData.userId}`;
+                legacyKey = `orva_business_pro_v4_${apiData.userId}`;
+                rawRows = apiData.sharedProducts || [];
+            }
+
             setStorageKey(scopedKey);
 
             let loaded = buildUniversalStarterState();
             try {
-                const raw = window.localStorage.getItem(scopedKey);
+                const raw = window.localStorage.getItem(scopedKey) || window.localStorage.getItem(legacyKey);
                 if (raw) {
                     const parsed = JSON.parse(raw);
-                    if (parsed?.products) loaded = parsed;
+                    if (parsed) {
+                        const migratedMeta = { ...(parsed.productMeta || {}) };
+                        for (const p of parsed.products || []) {
+                            if (p?.orvaProductId && !migratedMeta[String(p.orvaProductId)]) {
+                                migratedMeta[String(p.orvaProductId)] = {
+                                    costPrice: p.costPrice,
+                                    marginPct: p.marginPct,
+                                    gstPct: p.gstPct,
+                                    hsn: p.hsn,
+                                    trackStock: p.trackStock,
+                                    minMarginPct: p.minMarginPct,
+                                    unit: p.unit,
+                                    itemType: p.itemType,
+                                };
+                            }
+                        }
+                        loaded = {
+                            ...loaded,
+                            profile: parsed.profile || loaded.profile,
+                            customers: parsed.customers || loaded.customers,
+                            invoices: parsed.invoices || loaded.invoices,
+                            jobs: parsed.jobs || loaded.jobs,
+                            messages: parsed.messages || loaded.messages,
+                            productMeta: migratedMeta,
+                        };
+                    }
                 }
             } catch {}
 
-            // Merge live ORVA catalog items cleanly (keeping any saved local cost/margin/GST edits!)
-            if (sharedProducts.length) {
-                const existingByOrvaId = new Map(
-                    (loaded.products || [])
-                        .filter((p) => p.orvaProductId)
-                        .map((p) => [String(p.orvaProductId), p])
-                );
-                const mergedShared = sharedProducts.map((sp) => {
-                    const prev = existingByOrvaId.get(String(sp.orvaProductId));
-                    if (!prev) return sp;
-                    return {
-                        ...sp,
-                        costPrice: prev.costPrice,
-                        marginPct: prev.marginPct,
-                        gstPct: prev.gstPct,
-                        hsn: prev.hsn || sp.hsn,
-                        trackStock: prev.trackStock ?? sp.trackStock,
-                    };
-                });
-                const localOnly = (loaded.products || []).filter((p) => !p.orvaProductId);
-                loaded = {
-                    ...loaded,
-                    products: [...mergedShared, ...localOnly],
-                };
-            }
+            const universalProducts = rawRows.map((row) =>
+                mapSupabaseProductToCatalogItem(row, loaded.productMeta?.[String(row.id)])
+            );
+
+            loaded = {
+                ...loaded,
+                products: universalProducts,
+            };
 
             setState(loaded);
             setSelectedCustomerId(loaded.customers?.[0]?.id || "");
-            if (loaded.products?.length) {
-                setCart([makeCartLineFromProduct(loaded.products[0])]);
-            }
             setHydrated(true);
         };
 
         init();
-        return () => { active = false; };
+        return () => {
+            active = false;
+            Object.values(patchTimersRef.current || {}).forEach((t) => window.clearTimeout(t));
+        };
     }, []);
 
     useEffect(() => {
         if (!hydrated) return;
         try {
-            window.localStorage.setItem(storageKey, JSON.stringify(state));
+            // Store private business-pro state (without duplicating heavy products array; products live in Supabase!)
+            const toPersist = {
+                ...state,
+                products: [],
+            };
+            window.localStorage.setItem(storageKey, JSON.stringify(toPersist));
         } catch {}
     }, [state, hydrated, storageKey]);
 
-    const syncItemsToSharedOrvaCatalog = async (itemsToSync = []) => {
-        if (!itemsToSync.length) return;
+    const patchUniversalProduct = async (orvaProductId, fields = {}) => {
+        if (!orvaProductId) return null;
+        try {
+            const token = await getAuthToken();
+            if (!token) return null;
+            const res = await fetch("/api/business-pro", {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ orvaProductId, ...fields }),
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            return data.product || null;
+        } catch {
+            return null;
+        }
+    };
+
+    const scheduleProductPatch = (product) => {
+        if (!product?.orvaProductId) return;
+        const pid = String(product.orvaProductId);
+        if (patchTimersRef.current[pid]) {
+            window.clearTimeout(patchTimersRef.current[pid]);
+        }
+        patchTimersRef.current[pid] = window.setTimeout(async () => {
+            const calc = calculateProductPricing(product);
+            await patchUniversalProduct(pid, {
+                price: calc.customerPriceInclGst,
+                stock: product.stock,
+                name: product.name,
+                category: product.category,
+            });
+        }, 450);
+    };
+
+    const insertItemsIntoUniversalCatalog = async (itemsToSync = []) => {
+        if (!itemsToSync.length) return [];
         setSyncingCatalog(true);
         try {
             const token = await getAuthToken();
-            if (!token) return;
+            if (!token) return [];
             const payloadItems = itemsToSync.map((item) => {
                 const calc = calculateProductPricing(item);
+                const cleanImg = item.imageUrl && !String(item.imageUrl).startsWith("data:image/svg+xml")
+                    ? item.imageUrl
+                    : "";
                 return {
                     ...item,
+                    imageUrl: cleanImg,
                     customerPriceInclGst: calc.customerPriceInclGst,
                 };
             });
@@ -330,21 +441,41 @@ export function BusinessProWorkspace() {
                 },
                 body: JSON.stringify({ action: "sync_products", items: payloadItems }),
             });
-            if (res.ok) {
-                const data = await res.json();
-                const synced = data.synced || [];
-                if (synced.length) {
-                    setState((prev) => ({
-                        ...prev,
-                        products: prev.products.map((p) => {
-                            const match = synced.find((s) => s.product_code === p.productId && !p.orvaProductId);
-                            return match ? { ...p, orvaProductId: match.id, source: "ORVA Catalog" } : p;
-                        }),
-                    }));
-                }
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                notify(err.error || "Could not save items to ORVA catalog.");
+                return [];
             }
+            const data = await res.json();
+            const insertedRows = data.synced || [];
+            const nextMeta = {};
+            const mappedProducts = insertedRows.map((row, idx) => {
+                const src = itemsToSync[idx] || {};
+                const meta = {
+                    costPrice: Number(src.costPrice ?? 0),
+                    marginPct: Number(src.marginPct ?? 15),
+                    gstPct: Number(src.gstPct ?? 18),
+                    hsn: src.hsn || "8301",
+                    trackStock: src.trackStock !== false,
+                    minMarginPct: Number(src.minMarginPct ?? 5),
+                    unit: src.unit || "Nos",
+                    itemType: src.itemType || "product",
+                };
+                nextMeta[String(row.id)] = meta;
+                return mapSupabaseProductToCatalogItem(row, meta);
+            });
+
+            if (mappedProducts.length) {
+                setState((prev) => ({
+                    ...prev,
+                    productMeta: { ...(prev.productMeta || {}), ...nextMeta },
+                    products: [...mappedProducts, ...prev.products],
+                }));
+            }
+            return mappedProducts;
         } catch {
-            // Local workspace stays intact even if offline
+            notify("Network error while saving items to ORVA catalog.");
+            return [];
         } finally {
             setSyncingCatalog(false);
         }
@@ -434,27 +565,84 @@ export function BusinessProWorkspace() {
         return state.jobs.filter((j) => j.stage !== "delivered");
     }, [state.jobs, jobFilter]);
 
-    const publishPreview = useMemo(() => {
-        if (!publishItem) return null;
-        const calc = calculateProductPricing(publishItem);
+    const openPublishModal = (item) => {
+        const calc = calculateProductPricing(item);
         const seoProd = {
-            product_name: publishItem.name,
-            category: publishItem.category,
+            product_name: item.name,
+            category: item.category,
             price: calc.customerPriceInclGst,
-            notes: publishItem.notes || `Available now at ${state.profile.showroomName}.`,
+            notes: item.notes || `Available now at ${state.profile.showroomName}.`,
         };
-        const baseDraft = `${publishItem.name} — ${state.profile.showroomName}\nPrice: ${formatINR(calc.customerPriceInclGst)} (Incl. ${publishItem.gstPct}% GST)\n${publishItem.notes || ""}`.trim();
-        return {
-            calc,
-            caption: optimizeSocialCaptionForSeo({
-                caption: baseDraft,
-                product: seoProd,
-                businessName: state.profile.showroomName,
-                platform: "instagram",
-                format: "reel",
-            }),
-        };
-    }, [publishItem, state.profile.showroomName]);
+        const baseDraft = `${item.name} — ${state.profile.showroomName}\nPrice: ${formatINR(calc.customerPriceInclGst)} (Incl. ${item.gstPct}% GST)\n${item.notes || ""}`.trim();
+        const readyCaption = optimizeSocialCaptionForSeo({
+            caption: baseDraft,
+            product: seoProd,
+            businessName: state.profile.showroomName,
+            platform: "instagram",
+            format: "post",
+        });
+
+        setPublishItem(item);
+        setPublishCaption(readyCaption);
+        setPublishChannels({ instagram: true, facebook: true });
+        setPublishResult(null);
+        setPublishPosterDataUrl(item.imageUrl ? "" : generateBrandedProductPosterDataUrl(item, state.profile));
+    };
+
+    const handlePublishToSocial = async () => {
+        if (!publishItem || publishingSocial) return;
+        const selectedChannels = [];
+        if (publishChannels.instagram) selectedChannels.push("instagram");
+        if (publishChannels.facebook) selectedChannels.push("facebook");
+        if (!selectedChannels.length) {
+            return notify("Select Instagram, Facebook, or both before publishing.");
+        }
+
+        setPublishingSocial(true);
+        setPublishResult(null);
+        try {
+            const token = await getAuthToken();
+            if (!token) {
+                setPublishResult({ ok: false, message: "Please sign in again to publish." });
+                return;
+            }
+            const res = await fetch("/api/business-pro/publish", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    orvaProductId: publishItem.orvaProductId || publishItem.id,
+                    caption: publishCaption,
+                    channels: selectedChannels,
+                    generatedPosterDataUrl: !publishItem.imageUrl ? publishPosterDataUrl : "",
+                }),
+            });
+            const data = await res.json().catch(() => ({}));
+            setPublishResult(data);
+
+            if (data.savedImageUrl) {
+                const updatedImg = data.savedImageUrl;
+                setState((prev) => ({
+                    ...prev,
+                    products: prev.products.map((p) =>
+                        p.id === publishItem.id ? { ...p, imageUrl: updatedImg } : p
+                    ),
+                }));
+                setPublishItem((prev) => (prev ? { ...prev, imageUrl: updatedImg } : prev));
+                setPublishPosterDataUrl("");
+            }
+
+            if (data.ok) {
+                notify(data.message || "Published to Instagram & Facebook!");
+            }
+        } catch {
+            setPublishResult({ ok: false, message: "Network error while publishing. Please try again." });
+        } finally {
+            setPublishingSocial(false);
+        }
+    };
 
     // ============================================================
     // VARIANT-AWARE CART ACTIONS (THE EXACT REQUESTED FIX!)
@@ -530,20 +718,60 @@ export function BusinessProWorkspace() {
     // ============================================================
 
     const updateProduct = (id, field, value) => {
-        setState((prev) => ({
-            ...prev,
-            products: prev.products.map((p) => (p.id === id ? { ...p, [field]: value } : p)),
-        }));
+        let updatedProduct = null;
+        setState((prev) => {
+            const nextProducts = prev.products.map((p) => {
+                if (p.id !== id) return p;
+                updatedProduct = { ...p, [field]: value };
+                return updatedProduct;
+            });
+            const existingMeta = prev.productMeta?.[id] || {};
+            const nextMeta = updatedProduct
+                ? {
+                    ...prev.productMeta,
+                    [id]: {
+                        ...existingMeta,
+                        costPrice: updatedProduct.costPrice,
+                        marginPct: updatedProduct.marginPct,
+                        gstPct: updatedProduct.gstPct,
+                        hsn: updatedProduct.hsn,
+                        trackStock: updatedProduct.trackStock,
+                        minMarginPct: updatedProduct.minMarginPct,
+                        unit: updatedProduct.unit,
+                        itemType: updatedProduct.itemType,
+                    },
+                }
+                : prev.productMeta;
+            return {
+                ...prev,
+                products: nextProducts,
+                productMeta: nextMeta,
+            };
+        });
+        if (updatedProduct && ["costPrice", "marginPct", "gstPct", "stock", "name", "category"].includes(field)) {
+            scheduleProductPatch(updatedProduct);
+        }
     };
 
     const handlePhotoPick = (file, targetId = null) => {
         if (!file) return;
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = async () => {
             const dataUrl = String(reader.result || "");
             if (targetId) {
                 updateProduct(targetId, "imageUrl", dataUrl);
-                notify("Photo updated");
+                if (publishItem && publishItem.id === targetId) {
+                    setPublishItem((prev) => (prev ? { ...prev, imageUrl: dataUrl } : prev));
+                    setPublishPosterDataUrl("");
+                }
+                notify("Uploading photo to universal ORVA catalog...");
+                const updated = await patchUniversalProduct(targetId, { imageUrl: dataUrl });
+                const savedUrl = updated?.cleaned_image_url || updated?.image_url || dataUrl;
+                updateProduct(targetId, "imageUrl", savedUrl);
+                if (publishItem && publishItem.id === targetId) {
+                    setPublishItem((prev) => (prev ? { ...prev, imageUrl: savedUrl } : prev));
+                }
+                notify("Photo saved everywhere (Products, Reel, Carousel & Story Studios) ✓");
             } else {
                 setNewItem((prev) => ({ ...prev, imageUrl: dataUrl }));
             }
@@ -551,12 +779,38 @@ export function BusinessProWorkspace() {
         reader.readAsDataURL(file);
     };
 
+    const handleDeleteProduct = async (product) => {
+        if (!product?.orvaProductId) return;
+        if (typeof window !== "undefined" && !window.confirm(`Remove "${product.name}" from your universal ORVA catalog?`)) {
+            return;
+        }
+        try {
+            const token = await getAuthToken();
+            if (!token) return;
+            const res = await fetch(`/api/business-pro?id=${encodeURIComponent(product.orvaProductId)}`, {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                return notify(err.error || "Could not remove product.");
+            }
+            setState((prev) => ({
+                ...prev,
+                products: prev.products.filter((p) => p.id !== product.id),
+            }));
+            setCart((prev) => prev.filter((c) => c.productRefId !== product.id));
+            notify(`Removed "${product.name}" from ORVA catalog`);
+        } catch {
+            notify("Could not remove product.");
+        }
+    };
+
     const handleCreateItem = async (e) => {
         e.preventDefault();
         if (!newItem.name.trim()) return;
         const sku = newItem.productId.trim() || `ITM-${state.products.length + 101}`;
         const created = {
-            id: `bp-${Date.now()}`,
             itemType: newItem.trackStock ? "product" : "service",
             trackStock: Boolean(newItem.trackStock),
             productId: sku,
@@ -569,15 +823,16 @@ export function BusinessProWorkspace() {
             minMarginPct: 5,
             gstPct: Number(newItem.gstPct || 18),
             stock: newItem.trackStock ? Math.max(0, Number(newItem.stock || 0)) : 999,
-            source: "Added",
-            imageUrl: newItem.imageUrl || state.products[0]?.imageUrl || "",
+            source: "ORVA Catalog",
+            imageUrl: newItem.imageUrl || "",
             notes: "",
         };
-        setState((prev) => ({ ...prev, products: [created, ...prev.products] }));
         setShowAddItem(false);
         setNewItem({ productId: "", name: "", category: "", hsn: "8301", unit: "Nos", costPrice: "1000", marginPct: "15", gstPct: "18", trackStock: true, stock: "20", imageUrl: "" });
-        notify(`Saved "${created.name}" & synced to ORVA studios`);
-        await syncItemsToSharedOrvaCatalog([created]);
+        const inserted = await insertItemsIntoUniversalCatalog([created]);
+        if (inserted.length) {
+            notify(`Saved "${created.name}" — now live in Products, Reel, Carousel & Story Studios ✓`);
+        }
     };
 
     const handleImportFile = async (file) => {
@@ -586,24 +841,31 @@ export function BusinessProWorkspace() {
         const isXml = file.name.toLowerCase().endsWith(".xml") || text.trim().startsWith("<");
         const imported = (isXml ? parseTallyStockXml(text) : parseInventoryCsv(text, "Imported")).map((i) => ({
             ...i,
+            imageUrl: i.imageUrl && !String(i.imageUrl).startsWith("data:image/svg+xml") ? i.imageUrl : "",
             trackStock: i.itemType !== "service",
         }));
         if (!imported.length) return notify("Could not read rows from that file. Try our sample file.");
-        setState((prev) => ({ ...prev, products: [...imported, ...prev.products] }));
         setShowImportModal(false);
-        notify(`Imported ${imported.length} items & synced to ORVA studios`);
-        await syncItemsToSharedOrvaCatalog(imported);
+        const inserted = await insertItemsIntoUniversalCatalog(imported);
+        if (inserted.length) {
+            notify(`Imported ${inserted.length} items into universal ORVA catalog ✓`);
+        }
     };
 
     const handleSampleImport = async (kind) => {
         const imported = (kind === "tally"
             ? parseTallyStockXml(sampleTallyStockXml())
             : parseInventoryCsv(sampleServicePackagesCsv(), "Sample CSV")
-        ).map((i) => ({ ...i, trackStock: i.itemType !== "service" }));
-        setState((prev) => ({ ...prev, products: [...imported, ...prev.products] }));
+        ).map((i) => ({
+            ...i,
+            imageUrl: "",
+            trackStock: i.itemType !== "service",
+        }));
         setShowImportModal(false);
-        notify(`Imported ${imported.length} sample items & synced to ORVA studios`);
-        await syncItemsToSharedOrvaCatalog(imported);
+        const inserted = await insertItemsIntoUniversalCatalog(imported);
+        if (inserted.length) {
+            notify(`Imported ${inserted.length} sample items into universal ORVA catalog ✓`);
+        }
     };
 
     const handleSaveQuickCustomer = () => {
@@ -658,6 +920,7 @@ export function BusinessProWorkspace() {
             body: buildInvoiceWhatsAppText(doc, state.profile),
         };
 
+        const stockUpdates = [];
         setState((prev) => ({
             ...prev,
             invoices: [doc, ...prev.invoices],
@@ -667,11 +930,18 @@ export function BusinessProWorkspace() {
                     const billedQty = cart
                         .filter((c) => c.productRefId === p.id)
                         .reduce((sum, c) => sum + Number(c.qty || 0), 0);
-                    return billedQty > 0 ? { ...p, stock: Math.max(0, Number(p.stock || 0) - billedQty) } : p;
+                    if (billedQty <= 0) return p;
+                    const nextStock = Math.max(0, Number(p.stock || 0) - billedQty);
+                    if (p.orvaProductId) stockUpdates.push({ id: p.orvaProductId, stock: nextStock });
+                    return { ...p, stock: nextStock };
                 })
                 : prev.products,
             messages: [msg, ...prev.messages],
         }));
+
+        stockUpdates.forEach((u) => {
+            patchUniversalProduct(u.id, { stock: u.stock });
+        });
 
         setShowNewDocDrawer(false);
         setCreatedDocModal(doc);
@@ -1081,7 +1351,7 @@ export function BusinessProWorkspace() {
                 )}
 
                 {/* ===================================================== */}
-                {/* VIEW 2: CATALOG (SHARED WITH ORVA STUDIOS!)           */}
+                {/* VIEW 2: UNIVERSAL CATALOG (100% SHARED WITH ORVA!)    */}
                 {/* ===================================================== */}
                 {activeView === "catalog" && (
                     <div className="space-y-4">
@@ -1101,6 +1371,15 @@ export function BusinessProWorkspace() {
                                 >
                                     <Upload className="h-4 w-4 text-blue-600" /> Import Tally / CSV
                                 </button>
+                                <button
+                                    type="button"
+                                    onClick={() => fetchUniversalCatalog({ showToast: true })}
+                                    disabled={loadingCatalog}
+                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
+                                    title="Refresh universal ORVA catalog"
+                                >
+                                    <RefreshCw className={`h-4 w-4 ${loadingCatalog ? "animate-spin text-blue-600" : ""}`} />
+                                </button>
                             </div>
 
                             <div className="relative flex-1">
@@ -1114,10 +1393,61 @@ export function BusinessProWorkspace() {
                             </div>
                         </div>
 
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-700">
+                            <span>
+                                <strong className="text-slate-900">Universal ORVA Catalog ({state.products.length} items)</strong> — Every item added or imported here is automatically live in Products, Reel Studio, Carousel Studio &amp; Story Studio.
+                            </span>
+                            <Link href="/dashboard/products" className="inline-flex shrink-0 items-center gap-1 font-extrabold text-blue-700 hover:underline">
+                                Open Products <ExternalLink className="h-3 w-3" />
+                            </Link>
+                        </div>
+
                         {syncingCatalog && (
-                            <p className="text-xs font-semibold text-blue-600">Syncing items with your ORVA Reel, Carousel &amp; Story studios...</p>
+                            <p className="inline-flex items-center gap-2 text-xs font-semibold text-blue-600">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                Saving items to your universal ORVA catalog...
+                            </p>
                         )}
 
+                        {!loadingCatalog && filteredCatalog.length === 0 ? (
+                            <div className="dashboard-card p-8 text-center">
+                                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-3xl bg-blue-50 text-blue-600">
+                                    <Package className="h-7 w-7" />
+                                </div>
+                                <h3 className="mt-4 text-base font-black text-slate-900">
+                                    {search ? "No matching items found" : "Your Universal Catalog is Empty"}
+                                </h3>
+                                <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-slate-500">
+                                    {search
+                                        ? "Try a different search keyword or clear the search box."
+                                        : "Import your Tally XML / Excel CSV list, add an item here, or upload photos in Add Products — everything stays in sync across billing and Instagram/Facebook marketing."}
+                                </p>
+                                {!search && (
+                                    <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowImportModal(true)}
+                                            className="btn-liquid rounded-2xl px-5 py-2.5 text-xs font-extrabold"
+                                        >
+                                            <Upload className="h-4 w-4" /> Import Tally / Excel CSV
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowAddItem(true)}
+                                            className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50"
+                                        >
+                                            <Plus className="h-4 w-4" /> Add Item Manually
+                                        </button>
+                                        <Link
+                                            href="/dashboard/products"
+                                            className="inline-flex items-center gap-1.5 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs font-extrabold text-blue-700 hover:bg-blue-100"
+                                        >
+                                            <Camera className="h-4 w-4" /> Upload Photos in Products
+                                        </Link>
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
                         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                             {filteredCatalog.slice(0, catalogLimit).map((p) => {
                                 const calc = calculateProductPricing(p);
@@ -1127,15 +1457,21 @@ export function BusinessProWorkspace() {
                                 return (
                                     <div key={p.id} className="dashboard-card p-4 transition hover:shadow-md">
                                         <div className="flex gap-3.5">
-                                            <label className="relative h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-24 sm:w-24">
+                                            <label
+                                                className="relative h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-24 sm:w-24"
+                                                title={p.imageUrl ? "Change product photo" : "Upload photo from phone or gallery"}
+                                            >
                                                 {p.imageUrl ? (
                                                     <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
                                                 ) : (
-                                                    <div className="flex h-full w-full items-center justify-center text-slate-400">
-                                                        <Package className="h-7 w-7" />
+                                                    <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-800 to-blue-900 p-1.5 text-center text-white">
+                                                        <Camera className="h-5 w-5 text-sky-300" />
+                                                        <span className="text-[9px] font-extrabold leading-tight text-sky-100">
+                                                            Add Photo
+                                                        </span>
                                                     </div>
                                                 )}
-                                                <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white">
+                                                <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/80 text-white">
                                                     <ImagePlus className="h-3 w-3" />
                                                 </span>
                                                 <input
@@ -1148,9 +1484,16 @@ export function BusinessProWorkspace() {
 
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex items-center justify-between gap-2">
-                                                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600">
-                                                        {p.productId}
-                                                    </span>
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600">
+                                                            {p.productId}
+                                                        </span>
+                                                        {!p.imageUrl && (
+                                                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-700">
+                                                                <Sparkles className="h-2.5 w-2.5" /> Auto-Poster Ready
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                     {p.trackStock && (
                                                         <span className="text-[11px] font-semibold text-slate-400">Stock: {p.stock}</span>
                                                     )}
@@ -1230,8 +1573,23 @@ export function BusinessProWorkspace() {
                                                     ))}
                                                     <button
                                                         type="button"
-                                                        onClick={() => setEditingProductId(null)}
-                                                        className="ml-auto rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white"
+                                                        onClick={() => handleDeleteProduct(p)}
+                                                        className="ml-auto rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100"
+                                                        title="Delete from universal catalog"
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setEditingProductId(null);
+                                                            patchUniversalProduct(p.orvaProductId, {
+                                                                price: calc.customerPriceInclGst,
+                                                                stock: p.stock,
+                                                            });
+                                                            notify("Price synced to universal ORVA catalog ✓");
+                                                        }}
+                                                        className="rounded-full bg-slate-900 px-3 py-1 text-xs font-bold text-white"
                                                     >
                                                         Done
                                                     </button>
@@ -1268,10 +1626,10 @@ export function BusinessProWorkspace() {
 
                                             <button
                                                 type="button"
-                                                onClick={() => setPublishItem(p)}
+                                                onClick={() => openPublishModal(p)}
                                                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-2.5 text-xs font-extrabold text-white transition hover:bg-blue-700 sm:text-sm"
                                             >
-                                                <Share2 className="h-4 w-4" /> Post to IG &amp; FB
+                                                <Share2 className="h-4 w-4" /> Publish IG &amp; FB
                                             </button>
 
                                             <button
@@ -1291,6 +1649,7 @@ export function BusinessProWorkspace() {
                                 );
                             })}
                         </div>
+                        )}
 
                         {filteredCatalog.length > catalogLimit && (
                             <div className="text-center">
@@ -1422,7 +1781,11 @@ export function BusinessProWorkspace() {
 
                                         {showItemPicker && (
                                             <div className="max-h-48 space-y-1.5 overflow-y-auto rounded-2xl border border-blue-100 bg-blue-50/40 p-2.5">
-                                                {state.products.map((p) => {
+                                                {state.products.length === 0 ? (
+                                                    <div className="rounded-xl bg-white p-3 text-center text-xs text-slate-500">
+                                                        No catalog items yet. Add or import items in <strong>Catalog</strong> first.
+                                                    </div>
+                                                ) : state.products.map((p) => {
                                                     const calc = calculateProductPricing(p);
                                                     return (
                                                         <button
@@ -1443,6 +1806,11 @@ export function BusinessProWorkspace() {
 
                                         {/* Bill Line Items — Clearly Distinguishes Edited Same-Product Variants! */}
                                         <div className="space-y-2.5">
+                                            {billTotals.lines.length === 0 && (
+                                                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-5 text-center text-xs text-slate-500">
+                                                    No items added to this bill yet. Tap <strong>+ Item</strong> above or click <strong>Add to Bill</strong> on any item in Catalog.
+                                                </div>
+                                            )}
                                             {billTotals.lines.map((line) => (
                                                 <div
                                                     key={line.lineId}
@@ -2071,61 +2439,200 @@ export function BusinessProWorkspace() {
             )}
 
             {/* ===================================================== */}
-            {/* MODAL: POST TO INSTAGRAM & FACEBOOK                   */}
+            {/* MODAL: 1-CLICK PUBLISH TO INSTAGRAM & FACEBOOK        */}
             {/* ===================================================== */}
-            {publishItem && publishPreview && (
+            {publishItem && (
                 <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 backdrop-blur-sm sm:items-center">
-                    <div className="w-full max-w-md rounded-3xl bg-white p-5 shadow-2xl">
+                    <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl">
                         <div className="flex items-center justify-between">
-                            <h3 className="text-base font-black text-slate-900">Publish to Instagram &amp; Facebook</h3>
-                            <button type="button" onClick={() => setPublishItem(null)} className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100">
+                            <div>
+                                <h3 className="text-base font-black text-slate-900">Publish to Instagram &amp; Facebook</h3>
+                                <p className="text-[11px] font-semibold text-slate-500">
+                                    1-click live post to both platforms together
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => { setPublishItem(null); setPublishResult(null); }}
+                                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
+                            >
                                 <X className="h-5 w-5" />
                             </button>
                         </div>
 
-                        <div className="mt-3 flex items-center gap-3 rounded-2xl bg-slate-50 p-3">
-                            {publishItem.imageUrl ? (
-                                <img src={publishItem.imageUrl} alt={publishItem.name} className="h-14 w-14 rounded-xl object-cover" />
-                            ) : (
-                                <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-slate-200 text-slate-500">
-                                    <Package className="h-6 w-6" />
-                                </div>
-                            )}
-                            <div className="min-w-0">
+                        {/* Visual Preview: Real Photo OR Auto-Generated 1080x1080 Branded Poster */}
+                        <div className="mt-3 flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-slate-50 p-3">
+                            <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+                                {publishItem.imageUrl ? (
+                                    <img src={publishItem.imageUrl} alt={publishItem.name} className="h-full w-full object-cover" />
+                                ) : publishPosterDataUrl ? (
+                                    <img src={publishPosterDataUrl} alt={`${publishItem.name} poster`} className="h-full w-full object-cover" />
+                                ) : (
+                                    <div className="flex h-full w-full items-center justify-center text-slate-400">
+                                        <Package className="h-6 w-6" />
+                                    </div>
+                                )}
+                            </div>
+                            <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-extrabold text-slate-900">{publishItem.name}</p>
-                                <p className="text-xs font-bold text-blue-700">{formatINR(publishPreview.calc.customerPriceInclGst)} incl. GST</p>
+                                <p className="text-xs font-bold text-blue-700">
+                                    {formatINR(calculateProductPricing(publishItem).customerPriceInclGst)} incl. {publishItem.gstPct}% GST
+                                </p>
+                                {!publishItem.imageUrl ? (
+                                    <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                                        No photo in Tally/Excel — ORVA auto-created this branded poster for you!
+                                    </p>
+                                ) : (
+                                    <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                                        Product photo ready ✓
+                                    </p>
+                                )}
+                                <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100">
+                                    <Camera className="h-3 w-3 text-blue-600" />
+                                    {publishItem.imageUrl ? "Change Photo" : "Upload Real Photo Instead"}
+                                    <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        onChange={(e) => handlePhotoPick(e.target.files?.[0], publishItem.id)}
+                                    />
+                                </label>
                             </div>
                         </div>
 
+                        {/* Channel Toggles — Both Instagram & Facebook Selected by Default */}
+                        <div className="mt-3 grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setPublishChannels((prev) => ({ ...prev, instagram: !prev.instagram }))}
+                                className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left transition ${
+                                    publishChannels.instagram
+                                        ? "border-blue-500 bg-blue-50/80 text-slate-900"
+                                        : "border-slate-200 bg-white text-slate-500"
+                                }`}
+                            >
+                                <div className="min-w-0">
+                                    <p className="text-xs font-extrabold">Instagram</p>
+                                    <p className="truncate text-[10px] font-semibold text-slate-500">
+                                        {connections.instagram ? (connections.instagramName || "Connected ✓") : "Not connected"}
+                                    </p>
+                                </div>
+                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white ${publishChannels.instagram ? "bg-blue-600" : "bg-slate-200"}`}>
+                                    <Check className="h-3 w-3" />
+                                </span>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setPublishChannels((prev) => ({ ...prev, facebook: !prev.facebook }))}
+                                className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left transition ${
+                                    publishChannels.facebook
+                                        ? "border-blue-500 bg-blue-50/80 text-slate-900"
+                                        : "border-slate-200 bg-white text-slate-500"
+                                }`}
+                            >
+                                <div className="min-w-0">
+                                    <p className="text-xs font-extrabold">Facebook Page</p>
+                                    <p className="truncate text-[10px] font-semibold text-slate-500">
+                                        {connections.facebook ? (connections.facebookName || "Connected ✓") : "Not connected"}
+                                    </p>
+                                </div>
+                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white ${publishChannels.facebook ? "bg-blue-600" : "bg-slate-200"}`}>
+                                    <Check className="h-3 w-3" />
+                                </span>
+                            </button>
+                        </div>
+
+                        {(!connections.instagram || !connections.facebook) && (
+                            <div className="mt-2 flex items-center justify-between rounded-xl bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                                <span>Connect Instagram &amp; Facebook once to enable 1-click posting.</span>
+                                <Link href="/dashboard/connections" className="ml-2 shrink-0 font-extrabold text-blue-700 underline">
+                                    Connect →
+                                </Link>
+                            </div>
+                        )}
+
+                        {/* Editable Ready-to-Post Caption */}
                         <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 p-3">
                             <div className="flex items-center justify-between">
                                 <span className="text-[11px] font-extrabold text-slate-500">Ready-to-Post Caption</span>
                                 <button
                                     type="button"
-                                    onClick={() => copyText(publishPreview.caption)}
+                                    onClick={() => copyText(publishCaption)}
                                     className="inline-flex items-center gap-1 text-xs font-bold text-blue-600"
                                 >
                                     <Copy className="h-3.5 w-3.5" /> Copy
                                 </button>
                             </div>
-                            <pre className="mt-1.5 max-h-36 overflow-y-auto whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-700">
-                                {publishPreview.caption}
-                            </pre>
+                            <textarea
+                                rows={4}
+                                value={publishCaption}
+                                onChange={(e) => setPublishCaption(e.target.value)}
+                                className="mt-1.5 w-full resize-none rounded-xl border border-slate-200 bg-white p-2.5 font-sans text-xs leading-relaxed text-slate-800 focus:border-blue-500 focus:outline-none"
+                            />
                         </div>
 
-                        <div className="mt-4 grid grid-cols-2 gap-2">
-                            <Link href="/dashboard/reel-studio" className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-3 text-xs font-extrabold text-white">
-                                <Film className="h-4 w-4" /> Reel Studio
-                            </Link>
-                            <Link href="/dashboard/carousel-studio" className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 py-3 text-xs font-extrabold text-white">
-                                <Layers className="h-4 w-4" /> Carousel Studio
-                            </Link>
-                            <Link href="/dashboard/story-studio" className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-extrabold text-slate-800">
-                                <Smartphone className="h-4 w-4 text-emerald-600" /> Story Studio
-                            </Link>
-                            <Link href="/dashboard?view=growth-autopilot" className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-extrabold text-slate-800">
-                                <ArrowRight className="h-4 w-4 text-blue-600" /> Schedule Post
-                            </Link>
+                        {/* Live Per-Channel Publish Feedback */}
+                        {publishResult && (
+                            <div className={`mt-3 space-y-1.5 rounded-2xl border p-3 text-xs ${
+                                publishResult.ok ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-rose-200 bg-rose-50 text-rose-900"
+                            }`}>
+                                <p className="font-extrabold">{publishResult.message}</p>
+                                {publishResult.results?.instagram && (
+                                    <p className="text-[11px]">
+                                        <strong>Instagram:</strong> {publishResult.results.instagram.ok ? "Published ✓" : publishResult.results.instagram.message}
+                                    </p>
+                                )}
+                                {publishResult.results?.facebook && (
+                                    <p className="text-[11px]">
+                                        <strong>Facebook Page:</strong> {publishResult.results.facebook.ok ? "Published ✓" : publishResult.results.facebook.message}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Single Primary 1-Click Publish Button */}
+                        <button
+                            type="button"
+                            disabled={publishingSocial || (!publishChannels.instagram && !publishChannels.facebook)}
+                            onClick={handlePublishToSocial}
+                            className="btn-liquid mt-4 w-full justify-center rounded-2xl py-3.5 text-sm font-black disabled:opacity-50"
+                        >
+                            {publishingSocial ? (
+                                <>
+                                    <Loader2 className="h-4 w-4 animate-spin" /> Publishing...
+                                </>
+                            ) : (
+                                <>
+                                    <Send className="h-4 w-4" />
+                                    {publishChannels.instagram && publishChannels.facebook
+                                        ? "Publish to Instagram & Facebook Now"
+                                        : publishChannels.instagram
+                                            ? "Publish to Instagram Now"
+                                            : "Publish to Facebook Page Now"}
+                                </>
+                            )}
+                        </button>
+
+                        {/* Optional Studios */}
+                        <div className="mt-3 border-t border-slate-100 pt-3">
+                            <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                                Or open in creative studios (item already synced)
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                                <Link href="/dashboard/reel-studio" className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-50">
+                                    <Film className="h-3.5 w-3.5 text-blue-600" /> Reel Studio
+                                </Link>
+                                <Link href="/dashboard/carousel-studio" className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-50">
+                                    <Layers className="h-3.5 w-3.5 text-indigo-600" /> Carousel Studio
+                                </Link>
+                                <Link href="/dashboard/story-studio" className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-50">
+                                    <Smartphone className="h-3.5 w-3.5 text-emerald-600" /> Story Studio
+                                </Link>
+                                <Link href="/dashboard?view=growth-autopilot" className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-50">
+                                    <ArrowRight className="h-3.5 w-3.5 text-blue-600" /> Schedule Post
+                                </Link>
+                            </div>
                         </div>
                     </div>
                 </div>
