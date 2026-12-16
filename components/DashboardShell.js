@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
     BarChart3,
     BookOpenCheck,
+    Briefcase,
     ClipboardList,
     Clock3,
     FileText,
@@ -45,6 +46,7 @@ const navConfig = {
     admin: [
         { label: "Operations", href: "/admin/orders", icon: LayoutDashboard },
         { label: "Client Trials", href: "/admin/trials", icon: ShieldCheck },
+        { label: "Business Pro Studio", href: "/dashboard/business-pro", icon: Briefcase },
         { label: "Learning PDFs", href: "/admin/learning", icon: BookOpenCheck },
         { label: "Applications", href: "/admin/applications", icon: ClipboardList },
         { label: "Specialists", href: "/admin/partners", icon: UsersRound },
@@ -72,6 +74,7 @@ const navConfig = {
         { label: "Reel Studio", href: "/dashboard/reel-studio", icon: Film },
         { label: "Carousel Studio", href: "/dashboard/carousel-studio", icon: Layers },
         { label: "Story Studio", href: "/dashboard/story-studio", icon: Smartphone },
+        { label: "Business Pro Studio", href: "/dashboard/business-pro", icon: Briefcase, requiresBusinessPro: true },
         { label: "Publish", href: "/dashboard/connections", icon: Send },
         { label: "Marketing Plan", href: "/dashboard?view=growth-assistant", icon: Sparkles },
         { label: "Weekly Calendar", href: "/dashboard?view=growth-autopilot", icon: CalendarDays },
@@ -115,7 +118,12 @@ export function DashboardShell({
     const [activeHref, setActiveHref] = useState(pathname);
     const [theme, setTheme] = useState("light");
 
-    const navItems = useMemo(() => navConfig[role] || navConfig.client, [role]);
+    const navItems = useMemo(() => {
+        const list = navConfig[role] || navConfig.client;
+        if (role !== "client") return list;
+        const allowBusinessPro = Boolean(trialInfo?.businessProEnabled || trialInfo?.role === "admin");
+        return list.filter((item) => !item.requiresBusinessPro || allowBusinessPro);
+    }, [role, trialInfo?.businessProEnabled, trialInfo?.role]);
     const mobileNavItems = useMemo(() => {
         if (role !== "client") return navItems.slice(0, 4);
         return navItems.filter((item) => ["Home", "Products", "Reel Studio", "Carousel Studio", "Story Studio"].includes(item.label));

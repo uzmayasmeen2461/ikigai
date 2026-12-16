@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {
     ArrowRight,
+    Briefcase,
     CheckCircle2,
     ImageIcon,
     Package,
@@ -81,6 +82,24 @@ const plans = [
         ],
         cta: "Talk to ORVA",
         featured: false,
+    },
+    {
+        name: "ORVA Business Pro",
+        price: 30000,
+        period: "all-in-one",
+        badge: "Business Pro",
+        description: "Admin-enabled Business Pro Studio combining per-item margin + GST billing, Estimates/Quotes/Proforma, Tally/Zoho sync, CRM alerts, and full ORVA marketing.",
+        icon: Briefcase,
+        features: [
+            "Per-item Profit Margin % + split GST billing",
+            "Estimates, Quotations, Proforma & Tax Invoices",
+            "Tally XML & Zoho/Excel inventory & voucher sync",
+            "Overdue payment & uncollected pickup WhatsApp alerts",
+            "Full ORVA IG & FB Reel, Carousel & Story studios included",
+            "Admin-activated access for your business team",
+        ],
+        cta: "Request Business Pro",
+        featured: true,
     },
 ];
 

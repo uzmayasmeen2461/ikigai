@@ -33,6 +33,7 @@ export async function GET(request) {
             registeredAt: new Date(createdMs).toISOString(),
             trialEndsAt: new Date(trialEndsAtMs).toISOString(),
             planName: "ORVA 3-Day Free Trial",
+            businessProEnabled: Boolean(user?.app_metadata?.business_pro_enabled),
             adminContact,
         });
     }
@@ -50,15 +51,23 @@ export async function GET(request) {
             hoursRemaining: null,
             trialEndsAt: null,
             planName: role === "admin" ? "ORVA Admin" : "ORVA Specialist",
+            businessProEnabled: role === "admin",
+            role,
             adminContact,
         });
     }
 
-    const access = await evaluateClientAccess(supabase, user.id, {
-        email: user.email || null,
-        userCreatedAt: user.created_at || null,
-        createIfMissing: true,
-    });
+    const [access, freshAuthUser] = await Promise.all([
+        evaluateClientAccess(supabase, user.id, {
+            email: user.email || null,
+            userCreatedAt: user.created_at || null,
+            createIfMissing: true,
+        }),
+        supabase.auth.admin.getUserById(user.id).catch(() => ({ data: { user: null } })),
+    ]);
+
+    const appMeta = freshAuthUser?.data?.user?.app_metadata || user?.app_metadata || {};
+    const businessProEnabled = Boolean(appMeta.business_pro_enabled);
 
     return NextResponse.json({
         accessGranted: access.accessGranted,
@@ -70,6 +79,8 @@ export async function GET(request) {
         registeredAt: access.registeredAt || user.created_at || null,
         trialEndsAt: access.trialEndsAt,
         planName: access.planName,
+        businessProEnabled,
+        role: "client",
         adminContact,
     });
 }

@@ -36,6 +36,19 @@ export function Pricing() {
                 "Priority issue tracking",
             ],
         },
+        {
+            name: "Business Pro",
+            price: "₹30,000",
+            subtitle: "All-in-one Billing, Tally/Zoho, CRM & Marketing",
+            highlight: true,
+            features: [
+                "Per-product Profit Margin % + split GST billing",
+                "Estimates, Quotations, Proforma & Tax Invoices",
+                "Tally XML & Zoho/Excel sync",
+                "Overdue bill & pickup WhatsApp reminders",
+                "Full ORVA IG & FB marketing studios included",
+            ],
+        },
     ];
 
     return (
@@ -49,7 +62,7 @@ export function Pricing() {
                 </p>
             </div>
 
-            <div className="grid md:grid-cols-3 gap-8 mt-16">
+            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mt-16">
 
                 {plans.map((plan) => (
                     <div

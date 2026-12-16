@@ -1,6 +1,7 @@
 import Image from "next/image";
 import {
     ArrowRight,
+    Briefcase,
     CheckCircle2,
     Eye,
     FileSpreadsheet,
@@ -110,6 +111,87 @@ function FlowVisual({ step, index }) {
         </div>
     );
 }
+
+const homePricingPlans = [
+    {
+        name: "Free Trial",
+        price: "₹0",
+        period: "3 days",
+        badge: "Start free",
+        description: "Test product uploads, AI inventory, and social studios for 3 days from registration.",
+        features: [
+            "3-day free trial from signup",
+            "Mobile photo upload + crop",
+            "Reel, Carousel & Story Studios",
+            "Contact Admin (+91 92813 07982) after trial",
+        ],
+        cta: "Start 3-Day Free Trial",
+        href: "/auth",
+    },
+    {
+        name: "Initial Setup",
+        price: "₹2,000",
+        period: "one-time",
+        badge: "Most popular",
+        description: "Complete ORVA workspace setup, AI inventory matching, and catalog preview.",
+        features: [
+            "Inventory list or photo onboarding",
+            "AI titles, descriptions & captions",
+            "Instagram, Facebook & WhatsApp setup",
+            "Store preview workspace",
+        ],
+        cta: "Start Setup",
+        href: "/auth",
+    },
+    {
+        name: "Catalog Management",
+        price: "₹7,000",
+        period: "/3 months",
+        badge: "Assisted",
+        description: "Ongoing WhatsApp catalog management and specialist social channel support.",
+        features: [
+            "WhatsApp catalog management",
+            "Regular IG & FB update support",
+            "Monthly catalog cleanup",
+            "Dedicated specialist support",
+        ],
+        cta: "Choose Managed",
+        href: "/pricing",
+    },
+    {
+        name: "Advanced Automation",
+        price: "₹15,000",
+        period: "/3 months",
+        badge: "Growth",
+        description: "Automated campaign scheduling, 24/7 IG & FB auto-posting, and priority support.",
+        features: [
+            "24/7 auto-posting pipeline",
+            "Marketing Content campaigns (any video)",
+            "Automated messaging workflows",
+            "Priority publishing support",
+        ],
+        cta: "Explore Automation",
+        href: "/pricing",
+    },
+    {
+        name: "ORVA Business Pro",
+        price: "₹30,000",
+        period: "all-in-one",
+        badge: "Business Pro",
+        featured: true,
+        description: "Complete showroom & service OS — per-item margin + GST billing, Tally/Zoho sync, CRM reminders & full ORVA marketing.",
+        features: [
+            "Per-product Profit Margin % + split GST billing",
+            "Estimates, Quotations, Proforma & Tax Invoices",
+            "Tally XML & Zoho/Excel import-export",
+            "Overdue payment & uncollected pickup WhatsApp alerts",
+            "Includes full ORVA IG & FB marketing studios",
+        ],
+        cta: "Request Business Pro",
+        href: "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20I%20am%20interested%20in%20ORVA%20Business%20Pro%20(%E2%82%B930%2C000).",
+        external: true,
+    },
+];
 
 export function SimpleHomeLanding() {
     return (
@@ -261,6 +343,77 @@ export function SimpleHomeLanding() {
                                         <ArrowRight className="h-5 w-5" />
                                     </div>
                                 ) : null}
+                            </article>
+                        ))}
+                    </div>
+                </div>
+            </section>
+
+            <section id="pricing" className="border-b border-[var(--border)] bg-white">
+                <div className="mx-auto max-w-6xl px-6 py-16 md:px-10">
+                    <div className="max-w-3xl">
+                        <p className="section-tag">Pricing</p>
+                        <h2 className="mt-2 text-4xl font-bold text-[var(--ink)]">Simple, transparent plans for every stage of your business.</h2>
+                        <p className="mt-2 text-sm leading-6 text-[var(--mid)]">
+                            Start with a strict 3-day free trial, grow with automated Instagram &amp; Facebook publishing, or unlock the complete all-in-one ORVA Business Pro suite.
+                        </p>
+                    </div>
+
+                    <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        {homePricingPlans.map((plan) => (
+                            <article
+                                key={plan.name}
+                                className={`interactive-tile flex h-full flex-col rounded-3xl border p-6 transition ${
+                                    plan.featured
+                                        ? "border-blue-600 bg-gradient-to-b from-slate-950 via-blue-950 to-slate-900 text-white shadow-[0_24px_60px_rgba(27,79,216,0.28)] sm:col-span-2 lg:col-span-1"
+                                        : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] shadow-sm"
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold ${
+                                        plan.featured ? "bg-blue-500/20 text-blue-200" : "bg-blue-50 text-blue-700"
+                                    }`}>
+                                        {plan.featured ? <Briefcase className="h-3.5 w-3.5" /> : null}
+                                        {plan.badge}
+                                    </span>
+                                    <span className={`text-xs font-bold ${plan.featured ? "text-emerald-300" : "text-[var(--muted)]"}`}>
+                                        {plan.period}
+                                    </span>
+                                </div>
+
+                                <h3 className={`mt-4 text-xl font-extrabold ${plan.featured ? "text-white" : "text-[var(--ink)]"}`}>
+                                    {plan.name}
+                                </h3>
+                                <p className={`mt-2 text-sm leading-6 ${plan.featured ? "text-slate-300" : "text-[var(--mid)]"}`}>
+                                    {plan.description}
+                                </p>
+
+                                <p className={`mt-5 text-3xl font-black tracking-tight ${plan.featured ? "text-white" : "text-[var(--ink)]"}`}>
+                                    {plan.price}
+                                </p>
+
+                                <ul className="mt-5 flex-1 space-y-2.5 text-sm">
+                                    {plan.features.map((feat) => (
+                                        <li key={feat} className={`flex items-start gap-2 ${plan.featured ? "text-slate-200" : "text-[var(--ink3)]"}`}>
+                                            <CheckCircle2 className={`mt-0.5 h-4 w-4 shrink-0 ${plan.featured ? "text-emerald-400" : "text-[var(--accent)]"}`} />
+                                            <span>{feat}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+
+                                <a
+                                    href={plan.href}
+                                    target={plan.external ? "_blank" : undefined}
+                                    rel={plan.external ? "noreferrer" : undefined}
+                                    className={`mt-6 inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-sm font-extrabold transition ${
+                                        plan.featured
+                                            ? "bg-white text-blue-950 hover:bg-blue-50"
+                                            : "btn-liquid"
+                                    }`}
+                                >
+                                    {plan.cta}
+                                    <ArrowRight className="h-4 w-4" />
+                                </a>
                             </article>
                         ))}
                     </div>

@@ -50,6 +50,7 @@ export async function GET(request) {
                 name: client.name || authUser?.email?.split("@")[0] || "Business Owner",
                 email: authUser?.email || (String(client.name || "").includes("@") ? client.name : ""),
                 joined_at: authUser?.created_at || client.created_at || null,
+                businessProEnabled: Boolean(authUser?.app_metadata?.business_pro_enabled),
                 ...access,
             };
         })
@@ -140,6 +141,29 @@ export async function POST(request) {
 
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         return NextResponse.json({ message: "Account access paused / marked expired." });
+    }
+
+    if (action === "enable_business_pro" || action === "disable_business_pro") {
+        const enabled = action === "enable_business_pro";
+        const { data: userLookup, error: lookupError } = await supabase.auth.admin.getUserById(clientId);
+        if (lookupError || !userLookup?.user) {
+            return NextResponse.json({ error: lookupError?.message || "Could not find this business owner account." }, { status: 404 });
+        }
+        const existingMeta = userLookup.user.app_metadata || {};
+        const { error: updateError } = await supabase.auth.admin.updateUserById(clientId, {
+            app_metadata: {
+                ...existingMeta,
+                business_pro_enabled: enabled,
+                business_pro_updated_at: toISTISOString(new Date()),
+            },
+        });
+        if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
+        return NextResponse.json({
+            message: enabled
+                ? "Business Pro Studio enabled for this client! They can now see and use it in their dashboard."
+                : "Business Pro Studio access removed for this client.",
+            businessProEnabled: enabled,
+        });
     }
 
     return NextResponse.json({ error: "Unsupported action." }, { status: 400 });

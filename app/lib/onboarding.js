@@ -62,6 +62,20 @@ export const packageSeeds = [
             "Growth recommendations",
         ],
     },
+    {
+        name: "ORVA Business Pro",
+        slug: "business-pro",
+        price_amount: 30000,
+        billing_cycle: "yearly",
+        description: "Complete showroom & service OS — per-item margin + GST billing, Estimates/Quotes/Proforma, Tally/Zoho sync, CRM WhatsApp alerts & full ORVA marketing.",
+        features: [
+            "Per-product profit margin % + split GST billing",
+            "Estimates, Quotations, Proforma & Tax Invoices",
+            "Tally XML & Zoho/Excel import-export",
+            "Overdue payment & uncollected pickup WhatsApp alerts",
+            "Includes full ORVA social media marketing studios",
+        ],
+    },
 ];
 
 export const onboardingStatusLabels = {

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+    Briefcase,
     CheckCircle2,
     Clock3,
     Loader2,
@@ -19,6 +20,7 @@ import { EmptyState, FeedbackMessage, FilterTabs, SectionHeading, StatCard } fro
 
 const filterOptions = [
     { value: "all", label: "All Business Owners" },
+    { value: "business_pro", label: "Business Pro" },
     { value: "trial_active", label: "Active Trial" },
     { value: "expired", label: "Expired (Needs Payment)" },
     { value: "paid", label: "Paid / Activated" },
@@ -96,6 +98,7 @@ export function AdminTrialsPage() {
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
         return clients.filter((client) => {
+            if (filter === "business_pro" && !client.businessProEnabled) return false;
             if (filter === "trial_active" && !(client.isTrial && client.accessGranted)) return false;
             if (filter === "expired" && client.accessGranted) return false;
             if (filter === "paid" && !(client.isPaid && client.accessGranted)) return false;
@@ -182,6 +185,9 @@ export function AdminTrialsPage() {
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <span className={`dashboard-badge ${badgeClass}`}>{badgeText}</span>
                                                 <span className="dashboard-badge badge-gray">{client.planName}</span>
+                                                {client.businessProEnabled ? (
+                                                    <span className="dashboard-badge badge-purple">Business Pro Enabled</span>
+                                                ) : null}
                                             </div>
                                             <h3 className="mt-2.5 truncate text-lg font-bold text-[var(--ink)]">{client.name}</h3>
                                             <p className="mt-0.5 truncate text-sm text-[var(--mid)]">
@@ -191,6 +197,21 @@ export function AdminTrialsPage() {
                                         </div>
 
                                         <div className="flex flex-wrap gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={Boolean(busyId)}
+                                                onClick={() => runAction(client.id, { action: client.businessProEnabled ? "disable_business_pro" : "enable_business_pro" })}
+                                                className={client.businessProEnabled ? "btn-secondary btn-sm rounded-full" : "btn-liquid btn-sm px-4"}
+                                            >
+                                                <Briefcase className="h-3.5 w-3.5" />
+                                                {busyId === `${client.id}:enable_business_pro`
+                                                    ? "Enabling..."
+                                                    : busyId === `${client.id}:disable_business_pro`
+                                                        ? "Removing..."
+                                                        : client.businessProEnabled
+                                                            ? "Revoke Business Pro"
+                                                            : "Allow Business Pro"}
+                                            </button>
                                             <button
                                                 type="button"
                                                 disabled={Boolean(busyId)}
