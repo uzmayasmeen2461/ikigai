@@ -251,11 +251,12 @@ export async function evaluateClientAccess(
         }
 
         if (Date.now() >= trialEndsAtMs) {
-            await supabase
-                .from("subscriptions")
-                .update({ status: "expired" })
-                .eq("id", existingTrial.id)
-                .catch(() => null);
+            try {
+                await supabase
+                    .from("subscriptions")
+                    .update({ status: "expired" })
+                    .eq("id", existingTrial.id);
+            } catch {}
 
             return {
                 accessGranted: false,

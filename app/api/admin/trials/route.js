@@ -16,47 +16,65 @@ async function requireAdmin(request) {
 }
 
 export async function GET(request) {
-    const auth = await requireAdmin(request);
-    if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    try {
+        const auth = await requireAdmin(request);
+        if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-    const { supabase } = auth;
-    const { data: users, error } = await supabase
-        .from("users")
-        .select("id, name, role, created_at")
-        .order("created_at", { ascending: false });
+        const { supabase } = auth;
+        const { data: users, error } = await supabase
+            .from("users")
+            .select("id, name, role, created_at")
+            .order("created_at", { ascending: false });
 
-    if (error) {
-        return NextResponse.json({ error: error.message || "Could not load business owners." }, { status: 500 });
+        if (error) {
+            return NextResponse.json({ error: error.message || "Could not load business owners." }, { status: 500 });
+        }
+
+        const clients = (users || []).filter((u) => {
+            const r = String(u.role || "client").toLowerCase();
+            return r !== "admin" && r !== "worker" && r !== "partner";
+        });
+
+        const authUsersResult = await supabase.auth.admin.listUsers({ perPage: 500 }).catch(() => ({ data: { users: [] } }));
+        const authMap = new Map((authUsersResult?.data?.users || []).map((u) => [u.id, u]));
+
+        const items = await Promise.all(
+            clients.map(async (client) => {
+                const authUser = authMap.get(client.id);
+                let access;
+                try {
+                    access = await evaluateClientAccess(supabase, client.id, {
+                        email: authUser?.email || null,
+                        userCreatedAt: authUser?.created_at || client.created_at || null,
+                        createIfMissing: false,
+                    });
+                } catch {
+                    access = {
+                        accessGranted: false,
+                        isPaid: false,
+                        isTrial: true,
+                        trialExpired: true,
+                        daysRemaining: 0,
+                        hoursRemaining: 0,
+                        trialEndsAt: null,
+                        planName: "ORVA 3-Day Free Trial",
+                    };
+                }
+                return {
+                    id: client.id,
+                    name: client.name || authUser?.email?.split("@")[0] || "Business Owner",
+                    email: authUser?.email || (String(client.name || "").includes("@") ? client.name : ""),
+                    joined_at: authUser?.created_at || client.created_at || null,
+                    businessProEnabled: Boolean(authUser?.app_metadata?.business_pro_enabled),
+                    ...access,
+                };
+            })
+        );
+
+        return NextResponse.json({ clients: items });
+    } catch (err) {
+        return NextResponse.json({ error: err?.message || "Could not load business owner trials." }, { status: 500 });
     }
-
-    const clients = (users || []).filter((u) => {
-        const r = String(u.role || "client").toLowerCase();
-        return r !== "admin" && r !== "worker" && r !== "partner";
-    });
-
-    const authUsersResult = await supabase.auth.admin.listUsers({ perPage: 500 }).catch(() => ({ data: { users: [] } }));
-    const authMap = new Map((authUsersResult?.data?.users || []).map((u) => [u.id, u]));
-
-    const items = await Promise.all(
-        clients.map(async (client) => {
-            const authUser = authMap.get(client.id);
-            const access = await evaluateClientAccess(supabase, client.id, {
-                email: authUser?.email || null,
-                userCreatedAt: authUser?.created_at || client.created_at || null,
-                createIfMissing: false,
-            });
-            return {
-                id: client.id,
-                name: client.name || authUser?.email?.split("@")[0] || "Business Owner",
-                email: authUser?.email || (String(client.name || "").includes("@") ? client.name : ""),
-                joined_at: authUser?.created_at || client.created_at || null,
-                businessProEnabled: Boolean(authUser?.app_metadata?.business_pro_enabled),
-                ...access,
-            };
-        })
-    );
-
-    return NextResponse.json({ clients: items });
 }
 
 export async function POST(request) {
