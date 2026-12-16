@@ -39,7 +39,7 @@ export async function GET(request) {
     if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
     const { user, supabase } = auth;
 
-    const [{ data: products, error: prodErr }, { data: connections }] = await Promise.all([
+    const [{ data: products, error: prodErr }, { data: connections }, { data: contentOutputs }] = await Promise.all([
         supabase
             .from("products")
             .select("*")
@@ -51,11 +51,34 @@ export async function GET(request) {
             .select("channel, status, external_account_name")
             .eq("user_id", user.id)
             .in("channel", ["instagram", "facebook"]),
+        supabase
+            .from("product_content_outputs")
+            .select("product_id, instagram_caption, instagram_hashtags, facebook_description, whatsapp_description, updated_at")
+            .eq("client_id", user.id)
+            .is("task_id", null)
+            .order("updated_at", { ascending: false })
+            .limit(500),
     ]);
 
     if (prodErr) {
         return NextResponse.json({ error: prodErr.message || "Could not load catalog." }, { status: 500 });
     }
+
+    const captionByProductId = new Map();
+    for (const out of contentOutputs || []) {
+        const pid = String(out.product_id || "");
+        if (!pid || captionByProductId.has(pid)) continue;
+        const ig = [out.instagram_caption, out.instagram_hashtags]
+            .filter(Boolean)
+            .join("\n\n")
+            .trim();
+        captionByProductId.set(pid, ig || out.facebook_description || "");
+    }
+
+    const enrichedProducts = (products || []).map((row) => ({
+        ...row,
+        saved_caption: captionByProductId.get(String(row.id)) || "",
+    }));
 
     const connSummary = {
         instagram: false,
@@ -76,7 +99,7 @@ export async function GET(request) {
 
     return NextResponse.json({
         userId: user.id,
-        sharedProducts: products || [],
+        sharedProducts: enrichedProducts,
         connections: connSummary,
     });
 }

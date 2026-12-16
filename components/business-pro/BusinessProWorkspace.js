@@ -90,6 +90,38 @@ function downloadTextFile(filename, content, mime = "text/plain;charset=utf-8") 
     URL.revokeObjectURL(url);
 }
 
+function compressImageFileToDataUrl(file, maxDim = 1280, quality = 0.86) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.onload = () => {
+            const rawDataUrl = String(reader.result || "");
+            const img = new Image();
+            img.onerror = () => resolve(rawDataUrl);
+            img.onload = () => {
+                try {
+                    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+                    const w = Math.max(1, Math.round((img.width || 1) * scale));
+                    const h = Math.max(1, Math.round((img.height || 1) * scale));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext("2d");
+                    if (!ctx) return resolve(rawDataUrl);
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve(canvas.toDataURL("image/jpeg", quality));
+                } catch {
+                    resolve(rawDataUrl);
+                }
+            };
+            img.src = rawDataUrl;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
 function buildUniversalStarterState() {
     const base = buildPresetState("product");
     return {
@@ -174,6 +206,7 @@ function mapSupabaseProductToCatalogItem(row, savedMeta = null) {
         source: "ORVA Catalog",
         imageUrl: cleanImg,
         notes: row.notes || row.description || "",
+        savedCaption: row.saved_caption || row.saved_instagram_caption || "",
     };
 }
 
@@ -199,6 +232,12 @@ export function BusinessProWorkspace() {
     const [editingProductId, setEditingProductId] = useState(null);
     const [showAddItem, setShowAddItem] = useState(false);
     const [showImportModal, setShowImportModal] = useState(false);
+    const [showAutoMapModal, setShowAutoMapModal] = useState(false);
+    const [autoMapRows, setAutoMapRows] = useState([]);
+    const [autoMapScanning, setAutoMapScanning] = useState(false);
+    const [autoMapSaving, setAutoMapSaving] = useState(false);
+    const [autoMapProgress, setAutoMapProgress] = useState({ done: 0, total: 0 });
+    const autoMapInputRef = useRef(null);
     const [publishItem, setPublishItem] = useState(null);
     const [publishCaption, setPublishCaption] = useState("");
     const [publishChannels, setPublishChannels] = useState({ instagram: true, facebook: true });
@@ -574,19 +613,232 @@ export function BusinessProWorkspace() {
             notes: item.notes || `Available now at ${state.profile.showroomName}.`,
         };
         const baseDraft = `${item.name} — ${state.profile.showroomName}\nPrice: ${formatINR(calc.customerPriceInclGst)} (Incl. ${item.gstPct}% GST)\n${item.notes || ""}`.trim();
-        const readyCaption = optimizeSocialCaptionForSeo({
-            caption: baseDraft,
-            product: seoProd,
-            businessName: state.profile.showroomName,
-            platform: "instagram",
-            format: "post",
-        });
+        const readyCaption = item.savedCaption
+            ? item.savedCaption
+            : optimizeSocialCaptionForSeo({
+                caption: baseDraft,
+                product: seoProd,
+                businessName: state.profile.showroomName,
+                platform: "instagram",
+                format: "post",
+            });
 
         setPublishItem(item);
         setPublishCaption(readyCaption);
         setPublishChannels({ instagram: true, facebook: true });
         setPublishResult(null);
         setPublishPosterDataUrl(item.imageUrl ? "" : generateBrandedProductPosterDataUrl(item, state.profile));
+    };
+
+    const handleBulkAutoMapFiles = async (fileList) => {
+        const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith("image/"));
+        if (!files.length) return;
+
+        setAutoMapScanning(true);
+        const prepared = [];
+        for (let i = 0; i < files.length; i += 1) {
+            const file = files[i];
+            const [uploadDataUrl, scanDataUrl] = await Promise.all([
+                compressImageFileToDataUrl(file, 1280, 0.86),
+                compressImageFileToDataUrl(file, 640, 0.78),
+            ]);
+            prepared.push({
+                id: `map-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+                filename: file.name || `photo-${i + 1}.jpg`,
+                uploadDataUrl,
+                scanDataUrl,
+                status: "scanning",
+                action: "map",
+                matchedProductId: "",
+                confidence: "",
+                matchReason: "AI is scanning photo...",
+                title: "",
+                category: "General",
+                description: "",
+                instagramCaption: "",
+                facebookCaption: "",
+                whatsappCopy: "",
+                hashtags: "",
+                applyTitle: false,
+                include: true,
+                expanded: false,
+            });
+        }
+
+        setAutoMapRows((prev) => [...prepared, ...prev]);
+        setAutoMapProgress({ done: 0, total: prepared.length });
+
+        const token = await getAuthToken();
+        if (!token) {
+            setAutoMapScanning(false);
+            return notify("Please sign in again to scan photos.");
+        }
+
+        const assignedIds = new Set();
+        let completed = 0;
+
+        for (const row of prepared) {
+            try {
+                const catalogSnapshot = state.products.map((p) => {
+                    const calc = calculateProductPricing(p);
+                    return {
+                        id: p.orvaProductId || p.id,
+                        productId: p.productId,
+                        name: p.name,
+                        category: p.category,
+                        price: calc.customerPriceInclGst,
+                        hasImage: Boolean(p.imageUrl) || assignedIds.has(String(p.orvaProductId || p.id)),
+                    };
+                });
+
+                const res = await fetch("/api/business-pro/auto-map-photos", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                        imageDataUrl: row.scanDataUrl,
+                        filename: row.filename,
+                        products: catalogSnapshot,
+                        businessName: state.profile.showroomName,
+                    }),
+                });
+                const data = await res.json().catch(() => ({}));
+
+                if (!res.ok) {
+                    setAutoMapRows((prev) =>
+                        prev.map((r) =>
+                            r.id === row.id
+                                ? { ...r, status: "error", matchReason: data.error || "Scan failed — pick product manually" }
+                                : r
+                        )
+                    );
+                } else {
+                    const matchedId = data.matchedProductId ? String(data.matchedProductId) : "";
+                    if (matchedId) assignedIds.add(matchedId);
+                    setAutoMapRows((prev) =>
+                        prev.map((r) =>
+                            r.id === row.id
+                                ? {
+                                    ...r,
+                                    status: "ready",
+                                    action: matchedId ? "map" : "create",
+                                    matchedProductId: matchedId,
+                                    confidence: data.confidence || (matchedId ? "medium" : "low"),
+                                    matchReason: data.matchReason || "",
+                                    title: data.title || "",
+                                    category: data.category || "General",
+                                    description: data.description || "",
+                                    instagramCaption: data.instagramCaption || "",
+                                    facebookCaption: data.facebookCaption || data.instagramCaption || "",
+                                    whatsappCopy: data.whatsappCopy || "",
+                                    hashtags: data.hashtags || "",
+                                }
+                                : r
+                        )
+                    );
+                }
+            } catch {
+                setAutoMapRows((prev) =>
+                    prev.map((r) =>
+                        r.id === row.id
+                            ? { ...r, status: "error", matchReason: "Network error — pick product manually" }
+                            : r
+                    )
+                );
+            } finally {
+                completed += 1;
+                setAutoMapProgress({ done: completed, total: prepared.length });
+            }
+        }
+
+        setAutoMapScanning(false);
+    };
+
+    const updateAutoMapRow = (rowId, patch) => {
+        setAutoMapRows((prev) => prev.map((r) => (r.id === rowId ? { ...r, ...patch } : r)));
+    };
+
+    const removeAutoMapRow = (rowId) => {
+        setAutoMapRows((prev) => prev.filter((r) => r.id !== rowId));
+    };
+
+    const handleApplyAutoMappings = async () => {
+        const selected = autoMapRows.filter((r) => r.include && r.status !== "scanning");
+        if (!selected.length) return notify("Select at least 1 scanned photo to save.");
+
+        setAutoMapSaving(true);
+        try {
+            const token = await getAuthToken();
+            if (!token) {
+                setAutoMapSaving(false);
+                return notify("Please sign in again to save photos.");
+            }
+
+            const allUpdated = [];
+            const allCreated = [];
+            const batchSize = 10;
+
+            for (let i = 0; i < selected.length; i += batchSize) {
+                const chunk = selected.slice(i, i + batchSize).map((r) => ({
+                    action: r.action === "map" && r.matchedProductId ? "map" : "create",
+                    productId: r.matchedProductId || null,
+                    imageDataUrl: r.uploadDataUrl,
+                    title: r.title,
+                    category: r.category,
+                    description: r.description,
+                    instagramCaption: r.instagramCaption,
+                    facebookCaption: r.facebookCaption || r.instagramCaption,
+                    whatsappCopy: r.whatsappCopy,
+                    hashtags: r.hashtags,
+                    applyTitle: Boolean(r.applyTitle),
+                }));
+
+                const res = await fetch("/api/business-pro/auto-map-photos", {
+                    method: "PUT",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({ mappings: chunk }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    if (Array.isArray(data.updatedProducts)) allUpdated.push(...data.updatedProducts);
+                    if (Array.isArray(data.createdProducts)) allCreated.push(...data.createdProducts);
+                }
+            }
+
+            if (allUpdated.length || allCreated.length) {
+                setState((prev) => {
+                    const updatedById = new Map(allUpdated.map((row) => [String(row.id), row]));
+                    const nextExisting = prev.products.map((p) => {
+                        const fresh = updatedById.get(String(p.orvaProductId || p.id));
+                        if (!fresh) return p;
+                        return mapSupabaseProductToCatalogItem(fresh, prev.productMeta?.[String(fresh.id)]);
+                    });
+                    const newMapped = allCreated.map((row) => mapSupabaseProductToCatalogItem(row, null));
+                    return {
+                        ...prev,
+                        products: [...newMapped, ...nextExisting],
+                    };
+                });
+
+                const parts = [];
+                if (allUpdated.length) parts.push(`mapped ${allUpdated.length} photo${allUpdated.length === 1 ? "" : "s"}`);
+                if (allCreated.length) parts.push(`created ${allCreated.length} new product${allCreated.length === 1 ? "" : "s"}`);
+                notify(`AI ${parts.join(" & ")} with titles & captions across ORVA ✓`);
+                setAutoMapRows([]);
+                setShowAutoMapModal(false);
+            } else {
+                notify("Could not save photo mappings. Please try again.");
+            }
+        } catch {
+            notify("Network error while saving photos.");
+        } finally {
+            setAutoMapSaving(false);
+        }
     };
 
     const handlePublishToSocial = async () => {
@@ -1355,21 +1607,28 @@ export function BusinessProWorkspace() {
                 {/* ===================================================== */}
                 {activeView === "catalog" && (
                     <div className="space-y-4">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                            <div className="flex flex-1 gap-2">
+                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+                            <div className="flex flex-wrap gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setShowAddItem(true)}
-                                    className="btn-liquid flex-1 justify-center rounded-2xl py-3 text-sm font-extrabold sm:flex-none sm:px-5"
+                                    className="btn-liquid flex-1 justify-center rounded-2xl py-3 text-xs font-extrabold sm:flex-none sm:px-4 sm:text-sm"
                                 >
                                     <Plus className="h-4 w-4" /> Add Item
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setShowImportModal(true)}
-                                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 shadow-sm hover:bg-slate-50 sm:flex-none"
+                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50 sm:flex-none sm:text-sm"
                                 >
                                     <Upload className="h-4 w-4 text-blue-600" /> Import Tally / CSV
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAutoMapModal(true)}
+                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-3 text-xs font-extrabold text-indigo-700 shadow-sm hover:bg-indigo-100 sm:flex-none sm:text-sm"
+                                >
+                                    <Sparkles className="h-4 w-4" /> AI Auto-Map Photos
                                 </button>
                                 <button
                                     type="button"
@@ -1397,9 +1656,21 @@ export function BusinessProWorkspace() {
                             <span>
                                 <strong className="text-slate-900">Universal ORVA Catalog ({state.products.length} items)</strong> — Every item added or imported here is automatically live in Products, Reel Studio, Carousel Studio &amp; Story Studio.
                             </span>
-                            <Link href="/dashboard/products" className="inline-flex shrink-0 items-center gap-1 font-extrabold text-blue-700 hover:underline">
-                                Open Products <ExternalLink className="h-3 w-3" />
-                            </Link>
+                            <div className="flex items-center gap-3">
+                                {state.products.some((p) => !p.imageUrl) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAutoMapModal(true)}
+                                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-600 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-indigo-700"
+                                    >
+                                        <Sparkles className="h-3 w-3" />
+                                        Auto-Map {state.products.filter((p) => !p.imageUrl).length} Missing Photo(s)
+                                    </button>
+                                )}
+                                <Link href="/dashboard/products" className="inline-flex shrink-0 items-center gap-1 font-extrabold text-blue-700 hover:underline">
+                                    Open Products <ExternalLink className="h-3 w-3" />
+                                </Link>
+                            </div>
                         </div>
 
                         {syncingCatalog && (
@@ -2434,6 +2705,298 @@ export function BusinessProWorkspace() {
                                 </button>
                             </div>
                         </div>
+
+                        <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-3">
+                            <p className="text-xs font-extrabold text-indigo-900">Have product photos on your phone or PC?</p>
+                            <p className="mt-0.5 text-[11px] text-indigo-800/80">
+                                Drop all your photos (any filename) and our AI will visually scan &amp; map each photo to the right sheet item with ready titles &amp; captions.
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setShowImportModal(false);
+                                    setShowAutoMapModal(true);
+                                }}
+                                className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700"
+                            >
+                                <Sparkles className="h-3.5 w-3.5" /> Open AI Auto-Map Photos
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* ===================================================== */}
+            {/* MODAL: AI BULK PHOTO AUTO-MAPPER (ANY FILENAME!)      */}
+            {/* ===================================================== */}
+            {showAutoMapModal && (
+                <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-3 backdrop-blur-sm sm:items-center">
+                    <div className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-3xl bg-white p-5 shadow-2xl">
+                        <div className="flex items-start justify-between gap-2">
+                            <div>
+                                <div className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-indigo-700">
+                                    <Sparkles className="h-3 w-3" /> AI Vision Catalog Mapper
+                                </div>
+                                <h3 className="mt-1 text-base font-black text-slate-900 sm:text-lg">
+                                    Bulk Auto-Map Photos to Products
+                                </h3>
+                                <p className="text-xs text-slate-500">
+                                    Select multiple photos (any filename like IMG_4821 or WhatsApp Image). AI scans each photo, matches it to your sheet/catalog item, and writes title, description &amp; IG/FB captions automatically.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowAutoMapModal(false)}
+                                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100"
+                            >
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+
+                        <input
+                            ref={autoMapInputRef}
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            className="hidden"
+                            onChange={(e) => {
+                                handleBulkAutoMapFiles(e.target.files);
+                                e.target.value = "";
+                            }}
+                        />
+
+                        <button
+                            type="button"
+                            disabled={autoMapScanning || autoMapSaving}
+                            onClick={() => autoMapInputRef.current?.click()}
+                            className="mt-4 flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-5 text-center transition hover:bg-indigo-50 disabled:opacity-60"
+                        >
+                            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm">
+                                {autoMapScanning ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+                            </div>
+                            <p className="text-sm font-black text-slate-900">
+                                {autoMapScanning
+                                    ? `AI scanning photo ${Math.min(autoMapProgress.done + 1, autoMapProgress.total)} of ${autoMapProgress.total}...`
+                                    : autoMapRows.length
+                                        ? "Add More Product Photos"
+                                        : "Tap to Select Multiple Product Photos"}
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-500">
+                                Works with JPG, PNG, WebP · Matches against your {state.products.length} catalog item{state.products.length === 1 ? "" : "s"}
+                            </p>
+                        </button>
+
+                        {autoMapScanning && autoMapProgress.total > 0 && (
+                            <div className="mt-3">
+                                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                                    <div
+                                        className="h-full rounded-full bg-indigo-600 transition-all duration-300"
+                                        style={{ width: `${Math.round((autoMapProgress.done / autoMapProgress.total) * 100)}%` }}
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="mt-4 flex-1 space-y-3 overflow-y-auto pr-0.5">
+                            {autoMapRows.length === 0 ? (
+                                <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-5 text-center text-xs text-slate-500">
+                                    Tip: Import your Tally XML / Excel CSV list first, then select all your product photos here — OR drop photos directly and AI will create new catalog products with titles &amp; captions!
+                                </div>
+                            ) : (
+                                autoMapRows.map((row) => (
+                                    <div
+                                        key={row.id}
+                                        className={`rounded-2xl border p-3.5 transition ${
+                                            row.include ? "border-slate-200 bg-white shadow-sm" : "border-slate-100 bg-slate-50 opacity-60"
+                                        }`}
+                                    >
+                                        <div className="flex gap-3">
+                                            <img
+                                                src={row.uploadDataUrl}
+                                                alt={row.filename}
+                                                className="h-20 w-20 shrink-0 rounded-xl border border-slate-200 object-cover"
+                                            />
+                                            <div className="min-w-0 flex-1 space-y-1.5">
+                                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        {row.status === "scanning" ? (
+                                                            <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">
+                                                                <Loader2 className="h-3 w-3 animate-spin" /> Scanning...
+                                                            </span>
+                                                        ) : row.action === "map" && row.matchedProductId ? (
+                                                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                                                row.confidence === "high"
+                                                                    ? "bg-emerald-100 text-emerald-800"
+                                                                    : "bg-amber-100 text-amber-800"
+                                                            }`}>
+                                                                {row.confidence === "high" ? "High Match ✓" : "AI Suggested Match"}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-black text-indigo-800">
+                                                                New Product
+                                                            </span>
+                                                        )}
+                                                        <span className="max-w-[140px] truncate font-mono text-[10px] text-slate-400">
+                                                            {row.filename}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-2">
+                                                        <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-slate-600">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={row.include}
+                                                                onChange={(e) => updateAutoMapRow(row.id, { include: e.target.checked })}
+                                                                className="h-3.5 w-3.5 accent-indigo-600"
+                                                            />
+                                                            Save
+                                                        </label>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => removeAutoMapRow(row.id)}
+                                                            className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                                            title="Remove photo"
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                {row.matchReason && (
+                                                    <p className="text-[11px] font-medium text-slate-600">{row.matchReason}</p>
+                                                )}
+
+                                                {/* Target Product Mapping Selector */}
+                                                {row.status !== "scanning" && (
+                                                    <select
+                                                        value={row.action === "map" && row.matchedProductId ? row.matchedProductId : "__CREATE_NEW__"}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            if (val === "__CREATE_NEW__") {
+                                                                updateAutoMapRow(row.id, { action: "create", matchedProductId: "" });
+                                                            } else {
+                                                                updateAutoMapRow(row.id, { action: "map", matchedProductId: val });
+                                                            }
+                                                        }}
+                                                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-extrabold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                                                    >
+                                                        <option value="__CREATE_NEW__">+ Create as Brand New Catalog Product</option>
+                                                        {state.products.map((p) => (
+                                                            <option key={p.id} value={p.orvaProductId || p.id}>
+                                                                Map to: {p.name} ({p.productId}){p.imageUrl ? " · has photo" : " · needs photo"}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+                                                )}
+
+                                                {row.status !== "scanning" && (
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                                        <p className="truncate text-xs font-bold text-slate-800">
+                                                            AI Title: <span className="text-indigo-700">{row.title || "Untitled"}</span>
+                                                        </p>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => updateAutoMapRow(row.id, { expanded: !row.expanded })}
+                                                            className="text-[11px] font-extrabold text-blue-600 hover:underline"
+                                                        >
+                                                            {row.expanded ? "Hide Title & Captions ▲" : "Review / Edit Title & Captions ▼"}
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {row.expanded && row.status !== "scanning" && (
+                                            <div className="mt-3 space-y-2.5 border-t border-slate-100 pt-3">
+                                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                                    <label className="block text-[11px] font-bold text-slate-600">
+                                                        AI Product Title
+                                                        <input
+                                                            value={row.title}
+                                                            onChange={(e) => updateAutoMapRow(row.id, { title: e.target.value })}
+                                                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-900"
+                                                        />
+                                                    </label>
+                                                    <label className="block text-[11px] font-bold text-slate-600">
+                                                        Category
+                                                        <input
+                                                            value={row.category}
+                                                            onChange={(e) => updateAutoMapRow(row.id, { category: e.target.value })}
+                                                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-900"
+                                                        />
+                                                    </label>
+                                                </div>
+
+                                                {row.action === "map" && row.matchedProductId && (
+                                                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={row.applyTitle}
+                                                            onChange={(e) => updateAutoMapRow(row.id, { applyTitle: e.target.checked })}
+                                                            className="h-3.5 w-3.5 accent-indigo-600"
+                                                        />
+                                                        Replace sheet product name with AI Title (unchecked keeps exact Tally/Excel name for billing)
+                                                    </label>
+                                                )}
+
+                                                <label className="block text-[11px] font-bold text-slate-600">
+                                                    Product Description
+                                                    <textarea
+                                                        rows={2}
+                                                        value={row.description}
+                                                        onChange={(e) => updateAutoMapRow(row.id, { description: e.target.value })}
+                                                        className="mt-1 w-full resize-none rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800"
+                                                    />
+                                                </label>
+
+                                                <label className="block text-[11px] font-bold text-slate-600">
+                                                    Ready-to-Post Instagram &amp; Facebook Caption
+                                                    <textarea
+                                                        rows={3}
+                                                        value={row.instagramCaption}
+                                                        onChange={(e) => updateAutoMapRow(row.id, {
+                                                            instagramCaption: e.target.value,
+                                                            facebookCaption: e.target.value,
+                                                        })}
+                                                        className="mt-1 w-full resize-none rounded-xl border border-slate-200 p-2.5 text-xs text-slate-800"
+                                                    />
+                                                </label>
+                                            </div>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+
+                        {autoMapRows.length > 0 && (
+                            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                                <button
+                                    type="button"
+                                    disabled={autoMapScanning || autoMapSaving}
+                                    onClick={() => setAutoMapRows([])}
+                                    className="rounded-2xl border border-slate-200 px-4 py-2.5 text-xs font-extrabold text-slate-600 hover:bg-slate-50"
+                                >
+                                    Clear List
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={autoMapScanning || autoMapSaving || !autoMapRows.some((r) => r.include && r.status !== "scanning")}
+                                    onClick={handleApplyAutoMappings}
+                                    className="btn-liquid flex-1 justify-center rounded-2xl py-3 text-sm font-black disabled:opacity-50 sm:flex-none sm:px-6"
+                                >
+                                    {autoMapSaving ? (
+                                        <>
+                                            <Loader2 className="h-4 w-4 animate-spin" /> Saving to Universal Catalog...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <CheckCircle2 className="h-4 w-4" />
+                                            Apply &amp; Save ({autoMapRows.filter((r) => r.include && r.status !== "scanning").length} Photo{autoMapRows.filter((r) => r.include && r.status !== "scanning").length === 1 ? "" : "s"})
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </div>
             )}
