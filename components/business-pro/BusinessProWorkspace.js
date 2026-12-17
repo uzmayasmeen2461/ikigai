@@ -228,6 +228,7 @@ export function BusinessProWorkspace() {
 
     // Catalog view state
     const [search, setSearch] = useState("");
+    const [catalogCategory, setCatalogCategory] = useState("all"); // "all" | "__no_photo__" | categoryName
     const [catalogLimit, setCatalogLimit] = useState(PAGE_SIZE);
     const [editingProductId, setEditingProductId] = useState(null);
     const [showAddItem, setShowAddItem] = useState(false);
@@ -236,6 +237,7 @@ export function BusinessProWorkspace() {
     const [autoMapRows, setAutoMapRows] = useState([]);
     const [autoMapScanning, setAutoMapScanning] = useState(false);
     const [autoMapSaving, setAutoMapSaving] = useState(false);
+    const [autoMapDragging, setAutoMapDragging] = useState(false);
     const [autoMapProgress, setAutoMapProgress] = useState({ done: 0, total: 0 });
     const autoMapInputRef = useRef(null);
     const [publishItem, setPublishItem] = useState(null);
@@ -261,9 +263,9 @@ export function BusinessProWorkspace() {
     const patchTimersRef = useRef({});
 
     // Sales / Document Builder state
+    const [salesSubTab, setSalesSubTab] = useState("builder"); // "builder" | "history"
     const [salesFilter, setSalesFilter] = useState("all"); // "all" | "invoices" | "quotes" | "overdue"
     const [salesLimit, setSalesLimit] = useState(PAGE_SIZE);
-    const [showNewDocDrawer, setShowNewDocDrawer] = useState(false);
     const [docType, setDocType] = useState("tax_invoice");
     const [selectedCustomerId, setSelectedCustomerId] = useState("");
     const [addingCustomer, setAddingCustomer] = useState(false);
@@ -278,6 +280,7 @@ export function BusinessProWorkspace() {
 
     // Customers & Order/Service Tracker state
     const [jobFilter, setJobFilter] = useState("active");
+    const [jobSearch, setJobSearch] = useState("");
     const [showNewJob, setShowNewJob] = useState(false);
     const [showMessageLog, setShowMessageLog] = useState(false);
     const [whatsappPopup, setWhatsappPopup] = useState(null);
@@ -578,16 +581,34 @@ export function BusinessProWorkspace() {
         [state.customers, selectedCustomerId]
     );
 
+    const catalogCategories = useMemo(() => {
+        const set = new Set();
+        for (const p of state.products) {
+            if (p.category) set.add(p.category);
+        }
+        return Array.from(set).slice(0, 8);
+    }, [state.products]);
+
+    const missingPhotoCount = useMemo(
+        () => state.products.filter((p) => !p.imageUrl).length,
+        [state.products]
+    );
+
     const filteredCatalog = useMemo(() => {
         const q = search.trim().toLowerCase();
-        if (!q) return state.products;
-        return state.products.filter(
-            (p) =>
+        return state.products.filter((p) => {
+            if (catalogCategory === "__no_photo__" && p.imageUrl) return false;
+            if (catalogCategory !== "all" && catalogCategory !== "__no_photo__" && p.category !== catalogCategory) {
+                return false;
+            }
+            if (!q) return true;
+            return (
                 p.name.toLowerCase().includes(q) ||
                 p.productId.toLowerCase().includes(q) ||
                 (p.category || "").toLowerCase().includes(q)
-        );
-    }, [state.products, search]);
+            );
+        });
+    }, [state.products, search, catalogCategory]);
 
     const filteredSales = useMemo(() => {
         return state.invoices.filter((inv) => {
@@ -599,10 +620,20 @@ export function BusinessProWorkspace() {
     }, [state.invoices, salesFilter]);
 
     const filteredJobs = useMemo(() => {
-        if (jobFilter === "ready_pickup") return state.jobs.filter((j) => j.stage === "ready_pickup");
-        if (jobFilter === "delivered") return state.jobs.filter((j) => j.stage === "delivered");
-        return state.jobs.filter((j) => j.stage !== "delivered");
-    }, [state.jobs, jobFilter]);
+        const q = jobSearch.trim().toLowerCase();
+        return state.jobs.filter((j) => {
+            if (jobFilter === "ready_pickup" && j.stage !== "ready_pickup") return false;
+            if (jobFilter === "delivered" && j.stage !== "delivered") return false;
+            if (jobFilter === "active" && j.stage === "delivered") return false;
+            if (!q) return true;
+            return (
+                (j.customerName || "").toLowerCase().includes(q) ||
+                (j.customerPhone || "").toLowerCase().includes(q) ||
+                (j.itemTitle || "").toLowerCase().includes(q) ||
+                (j.jobNumber || "").toLowerCase().includes(q)
+            );
+        });
+    }, [state.jobs, jobFilter, jobSearch]);
 
     const openPublishModal = (item) => {
         const calc = calculateProductPricing(item);
@@ -1195,10 +1226,53 @@ export function BusinessProWorkspace() {
             patchUniversalProduct(u.id, { stock: u.stock });
         });
 
-        setShowNewDocDrawer(false);
+        setCart([]);
+        setAdvancePaidInput("");
+        setSalesSubTab("history");
         setCreatedDocModal(doc);
         setActiveView("sales");
         notify(`${cfg.label} ${invoiceNumber} created!`);
+    };
+
+    const duplicateInvoiceToCart = (inv) => {
+        if (!Array.isArray(inv?.lines) || !inv.lines.length) return;
+        const cloned = inv.lines.map((l, idx) => ({
+            lineId: `line-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+            variantKey: makeCartVariantKey({
+                productRefId: l.productRefId || l.productId || `dup-${idx}`,
+                costPrice: l.costPrice,
+                marginPct: l.marginPct,
+                gstPct: l.gstPct,
+            }),
+            productRefId: l.productRefId || l.productId || `dup-${idx}`,
+            itemType: l.itemType || "product",
+            productId: l.productId || "",
+            name: l.name,
+            category: l.category || "General",
+            hsn: l.hsn || "8301",
+            unit: l.unit || "Nos",
+            qty: Number(l.qty || 1),
+            costPrice: Number(l.costPrice || 0),
+            marginPct: Number(l.marginPct || 15),
+            minMarginPct: Number(l.minMarginPct ?? 5),
+            gstPct: Number(l.gstPct || 18),
+            discountAmount: Number(l.discountAmount || 0),
+        }));
+        setCart(cloned);
+        setDocType(inv.docType || "tax_invoice");
+        setSalesSubTab("builder");
+        setActiveView("sales");
+        notify(`Loaded ${cloned.length} item(s) from ${inv.invoiceNumber} into Bill Builder`);
+    };
+
+    const markJobPaid = (jobId) => {
+        setState((prev) => ({
+            ...prev,
+            jobs: prev.jobs.map((j) =>
+                j.id === jobId ? { ...j, advancePaid: Number(j.estimatedAmount || 0) } : j
+            ),
+        }));
+        notify("Balance cleared — Marked Paid ✓");
     };
 
     const convertDocToTaxInvoice = (sourceDoc) => {
@@ -1348,7 +1422,7 @@ export function BusinessProWorkspace() {
     const activeDocConfig = getDocTypeConfig(docType);
 
     return (
-        <div className="pb-16 text-[var(--ink)]">
+        <div className="pb-28 text-[var(--ink)] sm:pb-24">
             <style>{`
                 @media print {
                     body * { visibility: hidden !important; }
@@ -1442,67 +1516,165 @@ export function BusinessProWorkspace() {
                 {/* ===================================================== */}
                 {activeView === "home" && (
                     <div className="space-y-5">
+                        {/* Guided 3-Step Workflow Strip (Auto-hides once catalog & photos are ready) */}
+                        {(state.products.length === 0 || missingPhotoCount > 0) && (
+                            <div className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-blue-50/90 via-white to-indigo-50/80 p-4 shadow-sm sm:p-5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <p className="text-[11px] font-black uppercase tracking-wider text-indigo-700">
+                                            Quick Start · 3 Simple Steps
+                                        </p>
+                                        <h3 className="text-sm font-black text-slate-900 sm:text-base">
+                                            {state.products.length === 0
+                                                ? "Set up your billing & Instagram/Facebook catalog in 60 seconds"
+                                                : `${missingPhotoCount} item${missingPhotoCount === 1 ? "" : "s"} waiting for photos — let AI map them automatically`}
+                                        </h3>
+                                    </div>
+                                </div>
+
+                                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => { setActiveView("catalog"); setShowImportModal(true); }}
+                                        className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
+                                            state.products.length > 0
+                                                ? "border-emerald-200 bg-emerald-50/70"
+                                                : "border-blue-200 bg-white hover:border-blue-400 hover:shadow-sm"
+                                        }`}
+                                    >
+                                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                                            state.products.length > 0 ? "bg-emerald-600 text-white" : "bg-blue-600 text-white"
+                                        }`}>
+                                            {state.products.length > 0 ? <Check className="h-4 w-4" /> : "1"}
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black text-slate-900">Import Tally / Excel</p>
+                                            <p className="truncate text-[11px] text-slate-500">
+                                                {state.products.length > 0 ? `${state.products.length} items loaded ✓` : "Upload sheet or add item"}
+                                            </p>
+                                        </div>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => { setActiveView("catalog"); setShowAutoMapModal(true); }}
+                                        className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
+                                            state.products.length > 0 && missingPhotoCount === 0
+                                                ? "border-emerald-200 bg-emerald-50/70"
+                                                : "border-indigo-200 bg-white hover:border-indigo-400 hover:shadow-sm"
+                                        }`}
+                                    >
+                                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                                            state.products.length > 0 && missingPhotoCount === 0 ? "bg-emerald-600 text-white" : "bg-indigo-600 text-white"
+                                        }`}>
+                                            {state.products.length > 0 && missingPhotoCount === 0 ? <Check className="h-4 w-4" /> : "2"}
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black text-slate-900">AI Auto-Map Photos</p>
+                                            <p className="truncate text-[11px] text-slate-500">
+                                                Drop phone photos → auto-match
+                                            </p>
+                                        </div>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setActiveView("catalog")}
+                                        className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:border-blue-400 hover:shadow-sm"
+                                    >
+                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-black text-white">
+                                            3
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="text-xs font-black text-slate-900">Bill &amp; Publish IG+FB</p>
+                                            <p className="truncate text-[11px] text-slate-500">
+                                                1-tap GST invoice &amp; live post
+                                            </p>
+                                        </div>
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                            <div className="dashboard-card p-5">
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("sales"); setSalesSubTab("history"); setSalesFilter("all"); }}
+                                className="dashboard-card p-5 text-left transition hover:border-blue-300"
+                            >
                                 <p className="text-xs font-bold text-slate-500">Total Sales (Excl. GST)</p>
                                 <p className="mt-1.5 text-2xl font-black text-slate-900">{formatINR(kpis.sales)}</p>
-                                <p className="mt-1 text-xs text-slate-500">{state.invoices.length} bills &amp; quotes</p>
-                            </div>
+                                <p className="mt-1 text-xs text-slate-500">{state.invoices.length} bills &amp; quotes →</p>
+                            </button>
                             <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-5">
                                 <p className="text-xs font-bold text-emerald-700">Your Net Profit</p>
                                 <p className="mt-1.5 text-2xl font-black text-emerald-900">
                                     {showProfit ? formatINR(kpis.profit) : "••••••"}
                                 </p>
-                                <p className="mt-1 text-xs text-emerald-800/80">Private owner view</p>
+                                <p className="mt-1 text-xs text-emerald-800/80">Tap eye icon above to hide/show</p>
                             </div>
-                            <div className="dashboard-card p-5">
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("sales"); setSalesSubTab("history"); setSalesFilter("overdue"); }}
+                                className="dashboard-card p-5 text-left transition hover:border-amber-300"
+                            >
                                 <p className="text-xs font-bold text-slate-500">Pending Receivable</p>
                                 <p className="mt-1.5 text-2xl font-black text-amber-700">{formatINR(kpis.receivable)}</p>
-                                <p className="mt-1 text-xs text-slate-500">{overdueDocs.length} overdue bill(s)</p>
-                            </div>
+                                <p className="mt-1 text-xs text-slate-500">{overdueDocs.length} overdue bill(s) →</p>
+                            </button>
                         </div>
 
                         {/* Quick Actions */}
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                             <button
                                 type="button"
-                                onClick={() => { setActiveView("sales"); setShowNewDocDrawer(true); }}
+                                onClick={() => { setActiveView("sales"); setSalesSubTab("builder"); }}
                                 className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-blue-400 hover:shadow-md"
                             >
                                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
                                     <Receipt className="h-5 w-5" />
                                 </span>
-                                <span className="text-sm font-extrabold text-slate-900">New Quote / Bill</span>
+                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">New Bill / Quote</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("catalog"); setShowAutoMapModal(true); }}
+                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-indigo-400 hover:shadow-md"
+                            >
+                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                                    <Sparkles className="h-5 w-5" />
+                                </span>
+                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">AI Map Photos</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("catalog"); setShowImportModal(true); }}
+                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-amber-400 hover:shadow-md"
+                            >
+                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+                                    <Upload className="h-5 w-5" />
+                                </span>
+                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">Import Sheet</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("catalog"); setShowAddItem(true); }}
                                 className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-blue-400 hover:shadow-md"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">
                                     <Plus className="h-5 w-5" />
                                 </span>
-                                <span className="text-sm font-extrabold text-slate-900">Add Item</span>
+                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">Add Item</span>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("customers"); setShowNewJob(true); }}
-                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-blue-400 hover:shadow-md"
+                                className="dashboard-card col-span-2 flex flex-col items-start gap-2 p-4 text-left transition hover:border-emerald-400 hover:shadow-md sm:col-span-1"
                             >
                                 <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
                                     <Users className="h-5 w-5" />
                                 </span>
-                                <span className="text-sm font-extrabold text-slate-900">Track Order / Job</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => { setActiveView("catalog"); setShowImportModal(true); }}
-                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-blue-400 hover:shadow-md"
-                            >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-                                    <Upload className="h-5 w-5" />
-                                </span>
-                                <span className="text-sm font-extrabold text-slate-900">Import Tally / CSV</span>
+                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">Track Order / Job</span>
                             </button>
                         </div>
 
@@ -1652,6 +1824,50 @@ export function BusinessProWorkspace() {
                             </div>
                         </div>
 
+                        {/* 1-Tap Category & Missing-Photo Filter Chips */}
+                        {state.products.length > 0 && (
+                            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                                <button
+                                    type="button"
+                                    onClick={() => { setCatalogCategory("all"); setCatalogLimit(PAGE_SIZE); }}
+                                    className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                                        catalogCategory === "all"
+                                            ? "bg-slate-900 text-white"
+                                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                    }`}
+                                >
+                                    All ({state.products.length})
+                                </button>
+                                {missingPhotoCount > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setCatalogCategory("__no_photo__"); setCatalogLimit(PAGE_SIZE); }}
+                                        className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                                            catalogCategory === "__no_photo__"
+                                                ? "bg-amber-600 text-white"
+                                                : "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                                        }`}
+                                    >
+                                        Needs Photo ({missingPhotoCount})
+                                    </button>
+                                )}
+                                {catalogCategories.map((cat) => (
+                                    <button
+                                        key={cat}
+                                        type="button"
+                                        onClick={() => { setCatalogCategory(cat); setCatalogLimit(PAGE_SIZE); }}
+                                        className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                                            catalogCategory === cat
+                                                ? "bg-blue-600 text-white"
+                                                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                        }`}
+                                    >
+                                        {cat}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-700">
                             <span>
                                 <strong className="text-slate-900">Universal ORVA Catalog ({state.products.length} items)</strong> — Every item added or imported here is automatically live in Products, Reel Studio, Carousel Studio &amp; Story Studio.
@@ -1787,6 +2003,11 @@ export function BusinessProWorkspace() {
                                                         </span>
                                                     )}
                                                 </div>
+                                                {showProfit && (
+                                                    <p className="mt-1 text-[11px] font-semibold text-slate-400">
+                                                        Cost {formatINR(p.costPrice)} · Margin {p.marginPct}% · {p.category}
+                                                    </p>
+                                                )}
                                             </div>
                                         </div>
 
@@ -1900,20 +2121,21 @@ export function BusinessProWorkspace() {
                                                 onClick={() => openPublishModal(p)}
                                                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-2.5 text-xs font-extrabold text-white transition hover:bg-blue-700 sm:text-sm"
                                             >
-                                                <Share2 className="h-4 w-4" /> Publish IG &amp; FB
+                                                <Share2 className="h-4 w-4" /> Post IG &amp; FB
                                             </button>
 
                                             <button
                                                 type="button"
                                                 onClick={() => setEditingProductId(isEditing ? null : p.id)}
-                                                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition ${
+                                                className={`inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-2xl border px-3 text-xs font-extrabold transition ${
                                                     isEditing
                                                         ? "border-blue-500 bg-blue-50 text-blue-700"
-                                                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                                                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                 }`}
                                                 title="Edit Cost, Margin % & GST %"
                                             >
-                                                <SlidersHorizontal className="h-4 w-4" />
+                                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                                <span className="hidden sm:inline">Price</span>
                                             </button>
                                         </div>
                                     </div>
@@ -1937,48 +2159,75 @@ export function BusinessProWorkspace() {
                 )}
 
                 {/* ===================================================== */}
-                {/* VIEW 3: SALES (CLEAN LIST + FOCUSED BILL BUILDER)     */}
+                {/* VIEW 3: SALES (FOCUSED 2-MODE: CREATE vs SAVED BILLS) */}
                 {/* ===================================================== */}
                 {activeView === "sales" && (
                     <div className="space-y-4">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <button
-                                type="button"
-                                onClick={() => setShowNewDocDrawer((v) => !v)}
-                                className="btn-liquid justify-center rounded-2xl px-5 py-3 text-sm font-extrabold"
-                            >
-                                <Plus className="h-4 w-4" />
-                                {showNewDocDrawer ? "Hide Draft Builder" : `New Quote / Bill (${cart.length} item${cart.length === 1 ? "" : "s"} ready)`}
-                            </button>
-
-                            <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
-                                {[
-                                    { id: "all", label: `All (${state.invoices.length})` },
-                                    { id: "invoices", label: "Invoices" },
-                                    { id: "quotes", label: "Quotes & Proforma" },
-                                    { id: "overdue", label: `Overdue (${overdueDocs.length})` },
-                                ].map((f) => (
-                                    <button
-                                        key={f.id}
-                                        type="button"
-                                        onClick={() => { setSalesFilter(f.id); setSalesLimit(PAGE_SIZE); }}
-                                        className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                                            salesFilter === f.id
-                                                ? f.id === "overdue" ? "bg-rose-600 text-white" : "bg-slate-900 text-white"
-                                                : "text-slate-600 hover:bg-slate-100"
-                                        }`}
-                                    >
-                                        {f.label}
-                                    </button>
-                                ))}
+                            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm sm:inline-flex">
+                                <button
+                                    type="button"
+                                    onClick={() => setSalesSubTab("builder")}
+                                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+                                        salesSubTab === "builder" ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    Create Bill / Quote{cart.length > 0 ? ` (${cart.length})` : ""}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSalesSubTab("history")}
+                                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold transition sm:text-sm ${
+                                        salesSubTab === "history" ? "bg-slate-900 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"
+                                    }`}
+                                >
+                                    <Receipt className="h-4 w-4" />
+                                    Saved Bills ({state.invoices.length})
+                                </button>
                             </div>
+
+                            {salesSubTab === "history" && (
+                                <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
+                                    {[
+                                        { id: "all", label: `All (${state.invoices.length})` },
+                                        { id: "invoices", label: "Invoices" },
+                                        { id: "quotes", label: "Quotes & Proforma" },
+                                        { id: "overdue", label: `Overdue (${overdueDocs.length})` },
+                                    ].map((f) => (
+                                        <button
+                                            key={f.id}
+                                            type="button"
+                                            onClick={() => { setSalesFilter(f.id); setSalesLimit(PAGE_SIZE); }}
+                                            className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                                                salesFilter === f.id
+                                                    ? f.id === "overdue" ? "bg-rose-600 text-white" : "bg-slate-900 text-white"
+                                                    : "text-slate-600 hover:bg-slate-100"
+                                            }`}
+                                        >
+                                            {f.label}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
-                        {/* Focused Bill / Quote / Proforma Builder (Always Accessible or Auto-Opened When Items Are Added) */}
-                        {(showNewDocDrawer || cart.length > 0) && (
+                        {/* MODE A: FOCUSED BILL / QUOTE / PROFORMA BUILDER */}
+                        {salesSubTab === "builder" && (
                             <div className="dashboard-panel border border-blue-200/80 p-4 sm:p-5">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                    <h3 className="text-sm font-black text-slate-900">Active Draft Builder</h3>
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="text-sm font-black text-slate-900">Draft {activeDocConfig.label}</h3>
+                                        {cart.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setCart([]); setAdvancePaidInput(""); notify("Cleared draft bill"); }}
+                                                className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                                            >
+                                                Clear
+                                            </button>
+                                        )}
+                                    </div>
                                     <div className="flex flex-wrap gap-1.5">
                                         {DOC_TYPES.map((dt) => (
                                             <button
@@ -2295,9 +2544,15 @@ export function BusinessProWorkspace() {
                             </div>
                         )}
 
-                        {/* Clean Saved Invoices, Quotes & Overdue List */}
+                        {/* MODE B: CLEAN SAVED INVOICES, QUOTES & OVERDUE LIST */}
+                        {salesSubTab === "history" && (
+                        <>
                         <div className="dashboard-card divide-y divide-slate-100">
-                            {filteredSales.slice(0, salesLimit).map((inv) => {
+                            {filteredSales.length === 0 ? (
+                                <div className="p-8 text-center text-xs text-slate-500">
+                                    No {salesFilter === "overdue" ? "overdue bills" : "saved bills or quotes"} in this tab.
+                                </div>
+                            ) : filteredSales.slice(0, salesLimit).map((inv) => {
                                 const cfg = getDocTypeConfig(inv.docType);
                                 const { overdue, daysOverdue } = isInvoiceOverdue(inv);
                                 const isConvertible = inv.docType && inv.docType !== "tax_invoice";
@@ -2338,6 +2593,21 @@ export function BusinessProWorkspace() {
                                                 className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
                                             >
                                                 Open / Print
+                                            </button>
+                                            <a
+                                                href={buildWhatsAppLink(inv.customerPhone, buildInvoiceWhatsAppText(inv, state.profile))}
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100"
+                                            >
+                                                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                                            </a>
+                                            <button
+                                                type="button"
+                                                onClick={() => duplicateInvoiceToCart(inv)}
+                                                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                                            >
+                                                Re-bill
                                             </button>
                                             {overdue && (
                                                 <>
@@ -2383,6 +2653,8 @@ export function BusinessProWorkspace() {
                                 </button>
                             </div>
                         )}
+                        </>
+                        )}
                     </div>
                 )}
 
@@ -2392,13 +2664,24 @@ export function BusinessProWorkspace() {
                 {activeView === "customers" && (
                     <div className="space-y-4">
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                            <button
-                                type="button"
-                                onClick={() => setShowNewJob(true)}
-                                className="btn-liquid justify-center rounded-2xl px-5 py-3 text-sm font-extrabold"
-                            >
-                                <Plus className="h-4 w-4" /> New Order / Service Job
-                            </button>
+                            <div className="flex flex-1 flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowNewJob(true)}
+                                    className="btn-liquid justify-center rounded-2xl px-5 py-3 text-sm font-extrabold"
+                                >
+                                    <Plus className="h-4 w-4" /> New Order / Service Job
+                                </button>
+                                <div className="relative min-w-[180px] flex-1">
+                                    <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+                                    <input
+                                        value={jobSearch}
+                                        onChange={(e) => setJobSearch(e.target.value)}
+                                        placeholder="Search customer, phone or job..."
+                                        className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm font-medium text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none"
+                                    />
+                                </div>
+                            </div>
 
                             <div className="flex gap-1.5 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
                                 {[
@@ -2443,14 +2726,35 @@ export function BusinessProWorkspace() {
                                                         </span>
                                                     )}
                                                 </div>
-                                                <h3 className="mt-1.5 text-base font-black text-slate-900">{job.customerName}</h3>
+                                                <h3 className="mt-1.5 text-base font-black text-slate-900">
+                                                    {job.customerName}
+                                                    {job.customerPhone && (
+                                                        <a
+                                                            href={buildWhatsAppLink(job.customerPhone, `Hi ${job.customerName}, update regarding ${job.jobNumber} (${job.itemTitle}) from ${state.profile.showroomName}.`)}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                                                        >
+                                                            <MessageCircle className="h-3 w-3" /> {job.customerPhone}
+                                                        </a>
+                                                    )}
+                                                </h3>
                                                 <p className="text-sm font-medium text-slate-600">{job.itemTitle}</p>
                                             </div>
                                             <div className="text-right">
                                                 <p className="text-[11px] font-semibold text-slate-400">Balance</p>
                                                 <p className={`text-base font-black ${balance > 0 ? "text-amber-700" : "text-emerald-700"}`}>
-                                                    {balance > 0 ? formatINR(balance) : "Paid"}
+                                                    {balance > 0 ? formatINR(balance) : "Paid ✓"}
                                                 </p>
+                                                {balance > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => markJobPaid(job.id)}
+                                                        className="mt-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 hover:bg-emerald-100"
+                                                    >
+                                                        Mark Paid
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
 
@@ -2769,7 +3073,20 @@ export function BusinessProWorkspace() {
                             type="button"
                             disabled={autoMapScanning || autoMapSaving}
                             onClick={() => autoMapInputRef.current?.click()}
-                            className="mt-4 flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/50 px-4 py-5 text-center transition hover:bg-indigo-50 disabled:opacity-60"
+                            onDragOver={(e) => { e.preventDefault(); setAutoMapDragging(true); }}
+                            onDragLeave={() => setAutoMapDragging(false)}
+                            onDrop={(e) => {
+                                e.preventDefault();
+                                setAutoMapDragging(false);
+                                if (!autoMapScanning && !autoMapSaving && e.dataTransfer?.files?.length) {
+                                    handleBulkAutoMapFiles(e.dataTransfer.files);
+                                }
+                            }}
+                            className={`mt-4 flex w-full flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-5 text-center transition disabled:opacity-60 ${
+                                autoMapDragging
+                                    ? "border-indigo-600 bg-indigo-100/80"
+                                    : "border-indigo-300 bg-indigo-50/50 hover:bg-indigo-50"
+                            }`}
                         >
                             <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-sm">
                                 {autoMapScanning ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
@@ -2778,13 +3095,24 @@ export function BusinessProWorkspace() {
                                 {autoMapScanning
                                     ? `AI scanning photo ${Math.min(autoMapProgress.done + 1, autoMapProgress.total)} of ${autoMapProgress.total}...`
                                     : autoMapRows.length
-                                        ? "Add More Product Photos"
-                                        : "Tap to Select Multiple Product Photos"}
+                                        ? "Drop or Tap to Add More Product Photos"
+                                        : "Drop Photos Here or Tap to Select Multiple"}
                             </p>
                             <p className="text-[11px] font-semibold text-slate-500">
-                                Works with JPG, PNG, WebP · Matches against your {state.products.length} catalog item{state.products.length === 1 ? "" : "s"}
+                                Any filename works (IMG_4821, WhatsApp, Camera) · Matches against your {state.products.length} catalog item{state.products.length === 1 ? "" : "s"}
                             </p>
                         </button>
+
+                        {autoMapRows.length > 0 && !autoMapScanning && (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-emerald-50/90 px-3.5 py-2 text-xs font-bold text-emerald-900">
+                                <span>
+                                    {autoMapRows.length} photo{autoMapRows.length === 1 ? "" : "s"} scanned ·{" "}
+                                    {autoMapRows.filter((r) => r.action === "map" && r.matchedProductId).length} matched to your sheet ·{" "}
+                                    {autoMapRows.filter((r) => r.action === "create" || !r.matchedProductId).length} new item(s)
+                                </span>
+                                <span className="text-[11px] font-extrabold text-emerald-700">Titles &amp; Captions Ready ✓</span>
+                            </div>
+                        )}
 
                         {autoMapScanning && autoMapProgress.total > 0 && (
                             <div className="mt-3">
@@ -2890,17 +3218,24 @@ export function BusinessProWorkspace() {
                                                 )}
 
                                                 {row.status !== "scanning" && (
-                                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                                        <p className="truncate text-xs font-bold text-slate-800">
-                                                            AI Title: <span className="text-indigo-700">{row.title || "Untitled"}</span>
-                                                        </p>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => updateAutoMapRow(row.id, { expanded: !row.expanded })}
-                                                            className="text-[11px] font-extrabold text-blue-600 hover:underline"
-                                                        >
-                                                            {row.expanded ? "Hide Title & Captions ▲" : "Review / Edit Title & Captions ▼"}
-                                                        </button>
+                                                    <div className="space-y-1.5 pt-1">
+                                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                                            <p className="truncate text-xs font-bold text-slate-800">
+                                                                AI Title: <span className="text-indigo-700">{row.title || "Untitled"}</span>
+                                                            </p>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => updateAutoMapRow(row.id, { expanded: !row.expanded })}
+                                                                className="text-[11px] font-extrabold text-blue-600 hover:underline"
+                                                            >
+                                                                {row.expanded ? "Hide Editor ▲" : "Edit Title & Caption ▼"}
+                                                            </button>
+                                                        </div>
+                                                        {!row.expanded && row.instagramCaption && (
+                                                            <p className="line-clamp-2 rounded-xl bg-slate-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-slate-600">
+                                                                {row.instagramCaption}
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
@@ -3532,6 +3867,66 @@ export function BusinessProWorkspace() {
                     </div>
                 </div>
             )}
+
+            {/* ===================================================== */}
+            {/* FLOATING STICKY BILL BAR (ZERO CONFUSION AFTER ADD!)  */}
+            {/* ===================================================== */}
+            {cart.length > 0 && activeView !== "sales" && (
+                <div className="fixed bottom-16 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-xl -translate-x-1/2 sm:bottom-5 print:hidden">
+                    <div className="flex items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-2xl ring-1 ring-white/15">
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-sky-300">
+                                {cart.reduce((s, c) => s + Number(c.qty || 1), 0)} item{cart.reduce((s, c) => s + Number(c.qty || 1), 0) === 1 ? "" : "s"} in Bill ({cart.length} line{cart.length === 1 ? "" : "s"})
+                            </p>
+                            <p className="truncate text-sm font-black sm:text-base">
+                                {formatINR(billTotals.grandTotal)} <span className="text-xs font-semibold text-slate-300">incl. GST</span>
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => { setActiveView("sales"); setSalesSubTab("builder"); }}
+                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-black text-white transition hover:bg-blue-500 sm:text-sm"
+                        >
+                            Open Bill / Quote <ArrowRight className="h-4 w-4" />
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* ===================================================== */}
+            {/* THUMB-FRIENDLY MOBILE BOTTOM NAV BAR                  */}
+            {/* ===================================================== */}
+            <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200/90 bg-white/95 px-2 py-1.5 backdrop-blur-md sm:hidden print:hidden">
+                <div className="grid grid-cols-4 gap-1">
+                    {[
+                        { id: "home", label: "Home", icon: Home, badge: overdueDocs.length + uncollectedJobs.length, tone: "bg-rose-600" },
+                        { id: "catalog", label: "Catalog", icon: Package, badge: state.products.length, tone: "bg-slate-700" },
+                        { id: "sales", label: "Sales", icon: Receipt, badge: cart.length, tone: "bg-blue-600" },
+                        { id: "customers", label: "Jobs", icon: Users, badge: readyJobsCount, tone: "bg-emerald-600" },
+                    ].map((tab) => {
+                        const Icon = tab.icon;
+                        const active = activeView === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveView(tab.id)}
+                                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-extrabold transition ${
+                                    active ? "bg-blue-50 text-blue-700" : "text-slate-500"
+                                }`}
+                            >
+                                <Icon className="h-4 w-4" />
+                                <span>{tab.label}</span>
+                                {tab.badge > 0 && (
+                                    <span className={`absolute right-2.5 top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-black text-white ${tab.tone}`}>
+                                        {tab.badge}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+            </nav>
         </div>
     );
 }
