@@ -1885,6 +1885,20 @@ a,
   }
 }
 
+@keyframes orva-glacier-sway {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0);
+  }
+  50% {
+    transform: translate3d(-24px, 6px, 0);
+  }
+}
+
+.orva-glacier-drift {
+  animation: orva-glacier-sway 22s ease-in-out infinite;
+  will-change: transform;
+}
+
 @keyframes orva-liquid-sheen {
   0% {
     transform: translateX(-130%) skewX(-18deg);

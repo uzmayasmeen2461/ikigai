@@ -24,6 +24,7 @@ import {
     TrendingUp,
     Zap,
 } from "lucide-react";
+import { OrvaCosmicGlacierBackdrop } from "./OrvaCosmicGlacierBackdrop";
 
 const rotatingOutcomes = [
     "customers",
@@ -473,8 +474,9 @@ export function OrvaLiquidHome() {
             {/* ==============================================================
                 1. LIQUID BLUR-SHIMMER HERO + INTERACTIVE LIVE WORKSPACE
             ============================================================== */}
-            <section className="relative px-4 pb-16 pt-12 sm:px-6 sm:pt-16 md:pb-24 md:pt-20">
-                <div className="mx-auto max-w-5xl text-center">
+            <section className="relative overflow-hidden px-4 pb-16 pt-12 sm:px-6 sm:pt-16 md:pb-24 md:pt-20">
+                <OrvaCosmicGlacierBackdrop variant="light" />
+                <div className="relative z-10 mx-auto max-w-5xl text-center">
                     <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white/80 px-4 py-1.5 text-xs font-bold tracking-wide text-blue-700 shadow-xs backdrop-blur-md">
                         <span className="relative flex h-2 w-2">
                             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-75" />
@@ -544,7 +546,7 @@ export function OrvaLiquidHome() {
                 {/* ==========================================================
                     INTERACTIVE app.orva.digital GLASS BROWSER MOCKUP
                 ========================================================== */}
-                <div className="mx-auto mt-12 max-w-5xl">
+                <div className="relative z-10 mx-auto mt-12 max-w-5xl">
                     <div className="orva-liquid-surface overflow-hidden rounded-[28px] border border-white/90 shadow-[0_32px_90px_-24px_rgba(15,25,35,0.2)]">
                         {/* Browser top bar */}
                         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/75 px-4 py-3 sm:px-6">
@@ -978,6 +980,7 @@ export function OrvaLiquidHome() {
                 id="videos"
                 className="relative overflow-hidden bg-[#0b1424] px-4 py-20 text-white sm:px-6 md:py-24"
             >
+                <OrvaCosmicGlacierBackdrop variant="dark" />
                 <div
                     aria-hidden="true"
                     className="orva-orb-a pointer-events-none absolute -left-24 top-10 h-96 w-96 rounded-full bg-blue-600/20 blur-3xl"

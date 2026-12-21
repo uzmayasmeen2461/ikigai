@@ -18,6 +18,7 @@ import {
     Wand2,
 } from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
+import { OrvaCosmicGlacierBackdrop } from "../OrvaCosmicGlacierBackdrop";
 
 const teammateTabs = [
     {
@@ -204,6 +205,7 @@ export function AiTeammatesHub() {
         <div className="mx-auto max-w-[1380px] space-y-6 pb-14">
             {/* Liquid Glass Header Strip */}
             <div className="orva-liquid-surface relative overflow-hidden rounded-[28px] p-5 sm:p-7">
+                <OrvaCosmicGlacierBackdrop variant="light" className="opacity-65" />
                 <div
                     aria-hidden="true"
                     className="orva-orb-a pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-blue-500/15 blur-3xl"

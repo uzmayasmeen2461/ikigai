@@ -21,6 +21,7 @@ import {
     Sparkles,
     Zap,
 } from "lucide-react";
+import { OrvaCosmicGlacierBackdrop } from "./OrvaCosmicGlacierBackdrop";
 
 function detectClientEnv() {
     if (typeof window === "undefined") {
@@ -158,6 +159,7 @@ export function DownloadAppClient() {
         <main className="min-h-screen bg-[var(--page)] pb-20">
             {/* Hero Banner */}
             <section className="relative overflow-hidden bg-[#0c1626] px-5 pb-14 pt-12 text-white sm:px-8 sm:pt-16">
+                <OrvaCosmicGlacierBackdrop variant="dark" />
                 <div
                     aria-hidden="true"
                     className="pointer-events-none absolute -left-24 top-0 h-72 w-72 rounded-full bg-blue-500/20 blur-3xl"
