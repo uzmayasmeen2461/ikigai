@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
     BarChart3,
     BookOpenCheck,
+    BrainCircuit,
     Briefcase,
     ClipboardList,
     Clock3,
@@ -46,6 +47,7 @@ const navConfig = {
     admin: [
         { label: "Operations", href: "/admin/orders", icon: LayoutDashboard },
         { label: "Client Trials", href: "/admin/trials", icon: ShieldCheck },
+        { label: "AI Teammates", href: "/dashboard/ai-teammates", icon: BrainCircuit },
         { label: "Business Pro Studio", href: "/dashboard/business-pro", icon: Briefcase },
         { label: "Learning PDFs", href: "/admin/learning", icon: BookOpenCheck },
         { label: "Applications", href: "/admin/applications", icon: ClipboardList },
@@ -69,6 +71,7 @@ const navConfig = {
     ],
     client: [
         { label: "Home", href: "/dashboard", icon: LayoutDashboard },
+        { label: "AI Teammates", href: "/dashboard/ai-teammates", icon: BrainCircuit },
         { label: "Add Products", href: "/dashboard/upload-inventory", icon: Upload },
         { label: "Products", href: "/dashboard/products", icon: Package },
         { label: "Reel Studio", href: "/dashboard/reel-studio", icon: Film },

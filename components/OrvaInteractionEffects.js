@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react";
 
 const reactiveSelector = [
     ".interactive-tile",
+    ".orva-specular-card",
+    ".orva-liquid-surface",
     ".ui-card",
     ".dashboard-card",
     ".dashboard-panel",
@@ -15,6 +17,7 @@ const reactiveSelector = [
     ".btn-dark",
     ".btn-liquid",
     ".btn-liquid-glass",
+    ".orva-liquid-pill-btn",
     ".liquid-fab",
 ].join(",");
 
