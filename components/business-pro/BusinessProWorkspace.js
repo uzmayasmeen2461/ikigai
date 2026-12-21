@@ -1440,48 +1440,48 @@ export function BusinessProWorkspace() {
                 </div>
             )}
 
-            <div className="mx-auto max-w-5xl space-y-5">
+            <div className="mx-auto w-full max-w-[1440px] space-y-6">
                 {/* ===================================================== */}
                 {/* UNIVERSAL LIQUID HEADER — 4 CLEAN SCREENS             */}
                 {/* ===================================================== */}
-                <div className="dashboard-panel p-4 sm:p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="dashboard-panel p-5 sm:p-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="min-w-0">
-                            <p className="text-[11px] font-bold uppercase tracking-widest text-[var(--accent)]">
+                            <p className="text-xs font-extrabold uppercase tracking-widest text-[var(--accent)]">
                                 Business Pro Studio
                             </p>
-                            <h2 className="truncate text-lg font-extrabold tracking-tight text-[var(--ink)] sm:text-2xl">
+                            <h2 className="mt-0.5 truncate text-2xl font-extrabold tracking-tight text-[var(--ink)] sm:text-3xl">
                                 {state.profile.showroomName}
                             </h2>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-2">
+                        <div className="flex shrink-0 items-center gap-2.5">
                             <button
                                 type="button"
                                 onClick={() => setShowProfit((v) => !v)}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/90 px-3 py-1.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100"
+                                className="inline-flex items-center gap-2 rounded-full border border-emerald-200/90 bg-emerald-50 px-4 py-2 text-sm font-extrabold text-emerald-800 transition hover:bg-emerald-100"
                                 title="Hide or show private cost & profit numbers"
                             >
-                                {showProfit ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                                {showProfit ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                                 <span>{showProfit ? `Profit ${formatINR(kpis.profit)}` : "Hidden"}</span>
                             </button>
 
                             <button
                                 type="button"
                                 onClick={() => setShowSettings(true)}
-                                className="flex h-9 w-9 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100"
+                                className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-100"
                                 title="Business Settings & Tally/Zoho Export"
                             >
-                                <Settings className="h-4 w-4" />
+                                <Settings className="h-5 w-5" />
                             </button>
                         </div>
                     </div>
 
                     {/* 4 Universal Navigation Pills — Works for Every Business */}
-                    <div className="mt-4 grid grid-cols-4 gap-1.5 rounded-2xl bg-slate-100/90 p-1.5">
+                    <div className="mt-5 grid grid-cols-4 gap-2 rounded-2xl bg-slate-100/90 p-1.5">
                         {[
                             { id: "home", label: "Home", icon: Home, badge: overdueDocs.length + uncollectedJobs.length, badgeTone: "bg-rose-600" },
-                            { id: "catalog", label: "Catalog", icon: Package, badge: 0 },
+                            { id: "catalog", label: "Catalog", icon: Package, badge: state.products.length, badgeTone: "bg-slate-700" },
                             { id: "sales", label: "Sales", icon: Receipt, badge: cart.length, badgeTone: "bg-blue-600" },
                             { id: "customers", label: "Customers", icon: Users, badge: readyJobsCount, badgeTone: "bg-emerald-600" },
                         ].map((tab) => {
@@ -1492,16 +1492,16 @@ export function BusinessProWorkspace() {
                                     key={tab.id}
                                     type="button"
                                     onClick={() => setActiveView(tab.id)}
-                                    className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                                    className={`flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold transition sm:text-[15px] ${
                                         active
                                             ? "bg-white text-blue-700 shadow-sm"
-                                            : "text-slate-600 hover:text-slate-900"
+                                            : "text-slate-700 hover:text-slate-900"
                                     }`}
                                 >
-                                    <Icon className="h-4 w-4 shrink-0" />
+                                    <Icon className="h-4 w-4 shrink-0 sm:h-[18px] sm:w-[18px]" />
                                     <span className="truncate">{tab.label}</span>
                                     {tab.badge > 0 && (
-                                        <span className={`hidden rounded-full px-1.5 py-0.5 text-[10px] font-black text-white sm:inline ${tab.badgeTone}`}>
+                                        <span className={`hidden rounded-full px-2 py-0.5 text-xs font-black text-white sm:inline ${tab.badgeTone}`}>
                                             {tab.badge}
                                         </span>
                                     )}
@@ -1515,16 +1515,16 @@ export function BusinessProWorkspace() {
                 {/* VIEW 1: HOME (5-SECOND OWNER OVERVIEW & REMINDERS)    */}
                 {/* ===================================================== */}
                 {activeView === "home" && (
-                    <div className="space-y-5">
+                    <div className="space-y-6">
                         {/* Guided 3-Step Workflow Strip (Auto-hides once catalog & photos are ready) */}
                         {(state.products.length === 0 || missingPhotoCount > 0) && (
-                            <div className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-blue-50/90 via-white to-indigo-50/80 p-4 shadow-sm sm:p-5">
+                            <div className="rounded-3xl border border-indigo-200/80 bg-gradient-to-br from-blue-50/90 via-white to-indigo-50/80 p-5 shadow-sm sm:p-6">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div>
-                                        <p className="text-[11px] font-black uppercase tracking-wider text-indigo-700">
+                                        <p className="text-xs font-black uppercase tracking-wider text-indigo-700">
                                             Quick Start · 3 Simple Steps
                                         </p>
-                                        <h3 className="text-sm font-black text-slate-900 sm:text-base">
+                                        <h3 className="mt-0.5 text-base font-black text-slate-900 sm:text-lg">
                                             {state.products.length === 0
                                                 ? "Set up your billing & Instagram/Facebook catalog in 60 seconds"
                                                 : `${missingPhotoCount} item${missingPhotoCount === 1 ? "" : "s"} waiting for photos — let AI map them automatically`}
@@ -1532,24 +1532,24 @@ export function BusinessProWorkspace() {
                                     </div>
                                 </div>
 
-                                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                                     <button
                                         type="button"
                                         onClick={() => { setActiveView("catalog"); setShowImportModal(true); }}
-                                        className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
+                                        className={`flex items-center gap-3.5 rounded-2xl border p-4 text-left transition ${
                                             state.products.length > 0
                                                 ? "border-emerald-200 bg-emerald-50/70"
                                                 : "border-blue-200 bg-white hover:border-blue-400 hover:shadow-sm"
                                         }`}
                                     >
-                                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black ${
                                             state.products.length > 0 ? "bg-emerald-600 text-white" : "bg-blue-600 text-white"
                                         }`}>
                                             {state.products.length > 0 ? <Check className="h-4 w-4" /> : "1"}
                                         </span>
                                         <div className="min-w-0">
-                                            <p className="text-xs font-black text-slate-900">Import Tally / Excel</p>
-                                            <p className="truncate text-[11px] text-slate-500">
+                                            <p className="text-sm font-black text-slate-900">Import Tally / Excel</p>
+                                            <p className="truncate text-xs font-medium text-slate-600">
                                                 {state.products.length > 0 ? `${state.products.length} items loaded ✓` : "Upload sheet or add item"}
                                             </p>
                                         </div>
@@ -1558,20 +1558,20 @@ export function BusinessProWorkspace() {
                                     <button
                                         type="button"
                                         onClick={() => { setActiveView("catalog"); setShowAutoMapModal(true); }}
-                                        className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
+                                        className={`flex items-center gap-3.5 rounded-2xl border p-4 text-left transition ${
                                             state.products.length > 0 && missingPhotoCount === 0
                                                 ? "border-emerald-200 bg-emerald-50/70"
                                                 : "border-indigo-200 bg-white hover:border-indigo-400 hover:shadow-sm"
                                         }`}
                                     >
-                                        <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-xs font-black ${
+                                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-sm font-black ${
                                             state.products.length > 0 && missingPhotoCount === 0 ? "bg-emerald-600 text-white" : "bg-indigo-600 text-white"
                                         }`}>
                                             {state.products.length > 0 && missingPhotoCount === 0 ? <Check className="h-4 w-4" /> : "2"}
                                         </span>
                                         <div className="min-w-0">
-                                            <p className="text-xs font-black text-slate-900">AI Auto-Map Photos</p>
-                                            <p className="truncate text-[11px] text-slate-500">
+                                            <p className="text-sm font-black text-slate-900">AI Auto-Map Photos</p>
+                                            <p className="truncate text-xs font-medium text-slate-600">
                                                 Drop phone photos → auto-match
                                             </p>
                                         </div>
@@ -1580,14 +1580,14 @@ export function BusinessProWorkspace() {
                                     <button
                                         type="button"
                                         onClick={() => setActiveView("catalog")}
-                                        className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition hover:border-blue-400 hover:shadow-sm"
+                                        className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 text-left transition hover:border-blue-400 hover:shadow-sm"
                                     >
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-xs font-black text-white">
+                                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-sm font-black text-white">
                                             3
                                         </span>
                                         <div className="min-w-0">
-                                            <p className="text-xs font-black text-slate-900">Bill &amp; Publish IG+FB</p>
-                                            <p className="truncate text-[11px] text-slate-500">
+                                            <p className="text-sm font-black text-slate-900">Bill &amp; Publish IG+FB</p>
+                                            <p className="truncate text-xs font-medium text-slate-600">
                                                 1-tap GST invoice &amp; live post
                                             </p>
                                         </div>
@@ -1596,126 +1596,141 @@ export function BusinessProWorkspace() {
                             </div>
                         )}
 
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("sales"); setSalesSubTab("history"); setSalesFilter("all"); }}
-                                className="dashboard-card p-5 text-left transition hover:border-blue-300"
+                                className="dashboard-card p-6 text-left transition hover:border-blue-300 hover:shadow-md"
                             >
-                                <p className="text-xs font-bold text-slate-500">Total Sales (Excl. GST)</p>
-                                <p className="mt-1.5 text-2xl font-black text-slate-900">{formatINR(kpis.sales)}</p>
-                                <p className="mt-1 text-xs text-slate-500">{state.invoices.length} bills &amp; quotes →</p>
+                                <p className="text-sm font-bold text-slate-600">Total Sales (Excl. GST)</p>
+                                <p className="mt-2 text-3xl font-black tracking-tight text-slate-900 sm:text-4xl">{formatINR(kpis.sales)}</p>
+                                <p className="mt-2 text-sm font-semibold text-slate-600">{state.invoices.length} bills &amp; quotes →</p>
                             </button>
-                            <div className="rounded-3xl border border-emerald-200 bg-emerald-50/70 p-5">
-                                <p className="text-xs font-bold text-emerald-700">Your Net Profit</p>
-                                <p className="mt-1.5 text-2xl font-black text-emerald-900">
+                            <div className="rounded-3xl border border-emerald-200 bg-emerald-50/80 p-6">
+                                <p className="text-sm font-bold text-emerald-800">Your Net Profit</p>
+                                <p className="mt-2 text-3xl font-black tracking-tight text-emerald-950 sm:text-4xl">
                                     {showProfit ? formatINR(kpis.profit) : "••••••"}
                                 </p>
-                                <p className="mt-1 text-xs text-emerald-800/80">Tap eye icon above to hide/show</p>
+                                <p className="mt-2 text-sm font-medium text-emerald-800">Tap eye icon above to hide/show</p>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("sales"); setSalesSubTab("history"); setSalesFilter("overdue"); }}
-                                className="dashboard-card p-5 text-left transition hover:border-amber-300"
+                                className="dashboard-card p-6 text-left transition hover:border-amber-300 hover:shadow-md"
                             >
-                                <p className="text-xs font-bold text-slate-500">Pending Receivable</p>
-                                <p className="mt-1.5 text-2xl font-black text-amber-700">{formatINR(kpis.receivable)}</p>
-                                <p className="mt-1 text-xs text-slate-500">{overdueDocs.length} overdue bill(s) →</p>
+                                <p className="text-sm font-bold text-slate-600">Pending Receivable</p>
+                                <p className="mt-2 text-3xl font-black tracking-tight text-amber-700 sm:text-4xl">{formatINR(kpis.receivable)}</p>
+                                <p className="mt-2 text-sm font-semibold text-slate-600">{overdueDocs.length} overdue bill(s) →</p>
                             </button>
                         </div>
 
                         {/* Quick Actions */}
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("sales"); setSalesSubTab("builder"); }}
-                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-blue-400 hover:shadow-md"
+                                className="dashboard-card flex flex-col items-start gap-2.5 p-5 text-left transition hover:border-blue-400 hover:shadow-md"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-                                    <Receipt className="h-5 w-5" />
+                                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                                    <Receipt className="h-6 w-6" />
                                 </span>
-                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">New Bill / Quote</span>
+                                <div>
+                                    <span className="block text-base font-extrabold text-slate-900">New Bill / Quote</span>
+                                    <span className="mt-0.5 block text-xs font-medium text-slate-500">Tax invoice, quote &amp; GST</span>
+                                </div>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("catalog"); setShowAutoMapModal(true); }}
-                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-indigo-400 hover:shadow-md"
+                                className="dashboard-card flex flex-col items-start gap-2.5 p-5 text-left transition hover:border-indigo-400 hover:shadow-md"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
-                                    <Sparkles className="h-5 w-5" />
+                                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+                                    <Sparkles className="h-6 w-6" />
                                 </span>
-                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">AI Map Photos</span>
+                                <div>
+                                    <span className="block text-base font-extrabold text-slate-900">AI Map Photos</span>
+                                    <span className="mt-0.5 block text-xs font-medium text-slate-500">Match phone pics to sheet</span>
+                                </div>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("catalog"); setShowImportModal(true); }}
-                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-amber-400 hover:shadow-md"
+                                className="dashboard-card flex flex-col items-start gap-2.5 p-5 text-left transition hover:border-amber-400 hover:shadow-md"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-                                    <Upload className="h-5 w-5" />
+                                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+                                    <Upload className="h-6 w-6" />
                                 </span>
-                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">Import Sheet</span>
+                                <div>
+                                    <span className="block text-base font-extrabold text-slate-900">Import Sheet</span>
+                                    <span className="mt-0.5 block text-xs font-medium text-slate-500">Tally XML, Excel or CSV</span>
+                                </div>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("catalog"); setShowAddItem(true); }}
-                                className="dashboard-card flex flex-col items-start gap-2 p-4 text-left transition hover:border-blue-400 hover:shadow-md"
+                                className="dashboard-card flex flex-col items-start gap-2.5 p-5 text-left transition hover:border-blue-400 hover:shadow-md"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">
-                                    <Plus className="h-5 w-5" />
+                                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">
+                                    <Plus className="h-6 w-6" />
                                 </span>
-                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">Add Item</span>
+                                <div>
+                                    <span className="block text-base font-extrabold text-slate-900">Add Item</span>
+                                    <span className="mt-0.5 block text-xs font-medium text-slate-500">Product or service entry</span>
+                                </div>
                             </button>
                             <button
                                 type="button"
                                 onClick={() => { setActiveView("customers"); setShowNewJob(true); }}
-                                className="dashboard-card col-span-2 flex flex-col items-start gap-2 p-4 text-left transition hover:border-emerald-400 hover:shadow-md sm:col-span-1"
+                                className="dashboard-card col-span-2 flex flex-col items-start gap-2.5 p-5 text-left transition hover:border-emerald-400 hover:shadow-md sm:col-span-1"
                             >
-                                <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
-                                    <Users className="h-5 w-5" />
+                                <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
+                                    <Users className="h-6 w-6" />
                                 </span>
-                                <span className="text-xs font-extrabold text-slate-900 sm:text-sm">Track Order / Job</span>
+                                <div>
+                                    <span className="block text-base font-extrabold text-slate-900">Track Order / Job</span>
+                                    <span className="mt-0.5 block text-xs font-medium text-slate-500">Pickup &amp; WhatsApp alerts</span>
+                                </div>
                             </button>
                         </div>
 
                         {/* Needs Attention Today (Overdue Bills, Uncollected Items, Open Quotes) */}
-                        <div className="dashboard-card p-5">
-                            <div className="flex items-center gap-2">
-                                <BellRing className="h-4 w-4 text-amber-600" />
-                                <h3 className="text-sm font-black text-slate-900">Needs Attention Today</h3>
+                        <div className="dashboard-card p-6">
+                            <div className="flex items-center gap-2.5">
+                                <BellRing className="h-5 w-5 text-amber-600" />
+                                <h3 className="text-lg font-black text-slate-900">Needs Attention Today</h3>
                             </div>
 
                             {overdueDocs.length === 0 && uncollectedJobs.length === 0 && pendingQuotes.length === 0 ? (
-                                <p className="mt-3 text-xs text-slate-500">All caught up! No overdue bills or uncollected items right now.</p>
+                                <p className="mt-3 text-sm font-medium text-slate-600">All caught up! No overdue bills or uncollected items right now.</p>
                             ) : (
-                                <div className="mt-3 space-y-2.5">
+                                <div className="mt-4 space-y-3">
                                     {overdueDocs.map((inv) => {
                                         const { daysOverdue } = isInvoiceOverdue(inv);
                                         return (
-                                            <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50/60 p-3.5">
+                                            <div key={inv.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/70 p-4 sm:p-5">
                                                 <div>
-                                                    <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                                    <span className="rounded-full bg-rose-600 px-2.5 py-1 text-xs font-extrabold text-white">
                                                         Overdue {daysOverdue}d
                                                     </span>
-                                                    <p className="mt-1 text-sm font-extrabold text-slate-900">
+                                                    <p className="mt-2 text-base font-extrabold text-slate-900">
                                                         {inv.customerName} · {inv.invoiceNumber}
                                                     </p>
-                                                    <p className="text-xs text-slate-600">
-                                                        Balance Due: <strong>{formatINR(inv.balanceDue)}</strong> (Due {inv.dueDate})
+                                                    <p className="mt-0.5 text-sm font-medium text-slate-700">
+                                                        Balance Due: <strong className="text-slate-900">{formatINR(inv.balanceDue)}</strong> (Due {inv.dueDate})
                                                     </p>
                                                 </div>
-                                                <div className="flex gap-2">
+                                                <div className="flex gap-2.5">
                                                     <button
                                                         type="button"
                                                         onClick={() => sendOverdueBillReminder(inv)}
-                                                        className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-rose-700"
+                                                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-rose-700"
                                                     >
-                                                        <MessageCircle className="h-3.5 w-3.5" /> Remind
+                                                        <MessageCircle className="h-4 w-4" /> Remind
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => markInvoicePaid(inv.id)}
-                                                        className="rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-extrabold text-emerald-700"
+                                                        className="rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-sm font-extrabold text-emerald-700 hover:bg-emerald-50"
                                                     >
                                                         Mark Paid
                                                     </button>
@@ -1727,42 +1742,42 @@ export function BusinessProWorkspace() {
                                     {uncollectedJobs.map((job) => {
                                         const days = getUncollectedDays(job);
                                         return (
-                                            <div key={job.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5">
+                                            <div key={job.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
                                                 <div>
-                                                    <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                                    <span className="rounded-full bg-amber-600 px-2.5 py-1 text-xs font-extrabold text-white">
                                                         Not Collected · {days}d
                                                     </span>
-                                                    <p className="mt-1 text-sm font-extrabold text-slate-900">
+                                                    <p className="mt-2 text-base font-extrabold text-slate-900">
                                                         {job.customerName} · {job.jobNumber}
                                                     </p>
-                                                    <p className="text-xs text-slate-600">{job.itemTitle}</p>
+                                                    <p className="mt-0.5 text-sm font-medium text-slate-700">{job.itemTitle}</p>
                                                 </div>
                                                 <button
                                                     type="button"
                                                     onClick={() => sendJobReminder(job, "uncollected")}
-                                                    className="inline-flex items-center gap-1 rounded-xl bg-amber-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-amber-700"
+                                                    className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-amber-700"
                                                 >
-                                                    <MessageCircle className="h-3.5 w-3.5" /> Send Reminder
+                                                    <MessageCircle className="h-4 w-4" /> Send Reminder
                                                 </button>
                                             </div>
                                         );
                                     })}
 
                                     {pendingQuotes.slice(0, 3).map((q) => (
-                                        <div key={q.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5">
+                                        <div key={q.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200/80 bg-blue-50/60 p-4 sm:p-5">
                                             <div>
-                                                <span className="rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                                <span className="rounded-full bg-blue-600 px-2.5 py-1 text-xs font-extrabold text-white">
                                                     {getDocTypeConfig(q.docType).shortLabel}
                                                 </span>
-                                                <p className="mt-1 text-sm font-extrabold text-slate-900">
+                                                <p className="mt-2 text-base font-extrabold text-slate-900">
                                                     {q.customerName} · {q.invoiceNumber}
                                                 </p>
-                                                <p className="text-xs text-slate-600">Amount: {formatINR(q.grandTotal)}</p>
+                                                <p className="mt-0.5 text-sm font-medium text-slate-700">Amount: <strong className="text-slate-900">{formatINR(q.grandTotal)}</strong></p>
                                             </div>
                                             <button
                                                 type="button"
                                                 onClick={() => convertDocToTaxInvoice(q)}
-                                                className="rounded-xl bg-blue-600 px-3 py-2 text-xs font-extrabold text-white hover:bg-blue-700"
+                                                className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-blue-700"
                                             >
                                                 Convert to Invoice →
                                             </button>
@@ -1868,7 +1883,7 @@ export function BusinessProWorkspace() {
                             </div>
                         )}
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-100 bg-blue-50/60 px-4 py-2.5 text-xs text-slate-700">
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50/70 px-5 py-3 text-sm text-slate-700">
                             <span>
                                 <strong className="text-slate-900">Universal ORVA Catalog ({state.products.length} items)</strong> — Every item added or imported here is automatically live in Products, Reel Studio, Carousel Studio &amp; Story Studio.
                             </span>
@@ -1877,14 +1892,14 @@ export function BusinessProWorkspace() {
                                     <button
                                         type="button"
                                         onClick={() => setShowAutoMapModal(true)}
-                                        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-indigo-600 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-indigo-700"
+                                        className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-indigo-600 px-3.5 py-1.5 text-xs font-extrabold text-white hover:bg-indigo-700"
                                     >
-                                        <Sparkles className="h-3 w-3" />
+                                        <Sparkles className="h-3.5 w-3.5" />
                                         Auto-Map {state.products.filter((p) => !p.imageUrl).length} Missing Photo(s)
                                     </button>
                                 )}
                                 <Link href="/dashboard/products" className="inline-flex shrink-0 items-center gap-1 font-extrabold text-blue-700 hover:underline">
-                                    Open Products <ExternalLink className="h-3 w-3" />
+                                    Open Products <ExternalLink className="h-3.5 w-3.5" />
                                 </Link>
                             </div>
                         </div>
@@ -1935,31 +1950,31 @@ export function BusinessProWorkspace() {
                                 )}
                             </div>
                         ) : (
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3">
                             {filteredCatalog.slice(0, catalogLimit).map((p) => {
                                 const calc = calculateProductPricing(p);
                                 const isEditing = editingProductId === p.id;
                                 const billInfo = cartInfoForProduct(p);
 
                                 return (
-                                    <div key={p.id} className="dashboard-card p-4 transition hover:shadow-md">
-                                        <div className="flex gap-3.5">
+                                    <div key={p.id} className="dashboard-card p-5 transition hover:shadow-md">
+                                        <div className="flex gap-4">
                                             <label
-                                                className="relative h-20 w-20 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-24 sm:w-24"
+                                                className="relative h-24 w-24 shrink-0 cursor-pointer overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-28 sm:w-28"
                                                 title={p.imageUrl ? "Change product photo" : "Upload photo from phone or gallery"}
                                             >
                                                 {p.imageUrl ? (
                                                     <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
                                                 ) : (
-                                                    <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-gradient-to-br from-slate-800 to-blue-900 p-1.5 text-center text-white">
-                                                        <Camera className="h-5 w-5 text-sky-300" />
-                                                        <span className="text-[9px] font-extrabold leading-tight text-sky-100">
+                                                    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-slate-800 to-blue-900 p-2 text-center text-white">
+                                                        <Camera className="h-6 w-6 text-sky-300" />
+                                                        <span className="text-[11px] font-extrabold leading-tight text-sky-100">
                                                             Add Photo
                                                         </span>
                                                     </div>
                                                 )}
-                                                <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/80 text-white">
-                                                    <ImagePlus className="h-3 w-3" />
+                                                <span className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/80 text-white">
+                                                    <ImagePlus className="h-3.5 w-3.5" />
                                                 </span>
                                                 <input
                                                     type="file"
@@ -1972,39 +1987,39 @@ export function BusinessProWorkspace() {
                                             <div className="min-w-0 flex-1">
                                                 <div className="flex items-center justify-between gap-2">
                                                     <div className="flex flex-wrap items-center gap-1.5">
-                                                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600">
+                                                        <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-bold text-slate-700">
                                                             {p.productId}
                                                         </span>
                                                         {!p.imageUrl && (
-                                                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-700">
-                                                                <Sparkles className="h-2.5 w-2.5" /> Auto-Poster Ready
+                                                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-extrabold text-amber-800">
+                                                                <Sparkles className="h-3 w-3" /> Auto-Poster Ready
                                                             </span>
                                                         )}
                                                     </div>
                                                     {p.trackStock && (
-                                                        <span className="text-[11px] font-semibold text-slate-400">Stock: {p.stock}</span>
+                                                        <span className="text-xs font-semibold text-slate-500">Stock: {p.stock}</span>
                                                     )}
                                                 </div>
 
-                                                <h3 className="mt-1 line-clamp-2 text-sm font-extrabold leading-snug text-slate-900 sm:text-base">
+                                                <h3 className="mt-1.5 line-clamp-2 text-base font-extrabold leading-snug text-slate-900 sm:text-lg">
                                                     {p.name}
                                                 </h3>
 
                                                 <div className="mt-2 flex flex-wrap items-baseline gap-2">
-                                                    <span className="text-lg font-black text-slate-900">
+                                                    <span className="text-xl font-black text-slate-900 sm:text-2xl">
                                                         {formatINR(calc.customerPriceInclGst)}
                                                     </span>
-                                                    <span className="text-xs font-semibold text-slate-500">
+                                                    <span className="text-sm font-semibold text-slate-600">
                                                         incl. {p.gstPct}% GST
                                                     </span>
                                                     {showProfit && (
-                                                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700">
+                                                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-extrabold text-emerald-700">
                                                             +{formatINR(calc.profitPerUnit)} ({p.marginPct}%)
                                                         </span>
                                                     )}
                                                 </div>
                                                 {showProfit && (
-                                                    <p className="mt-1 text-[11px] font-semibold text-slate-400">
+                                                    <p className="mt-1 text-xs font-semibold text-slate-500">
                                                         Cost {formatINR(p.costPrice)} · Margin {p.marginPct}% · {p.category}
                                                     </p>
                                                 )}
@@ -2089,11 +2104,11 @@ export function BusinessProWorkspace() {
                                             </div>
                                         )}
 
-                                        <div className="mt-4 flex items-center gap-2">
+                                        <div className="mt-4 flex items-center gap-2.5">
                                             <button
                                                 type="button"
                                                 onClick={() => addToBill(p)}
-                                                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold transition sm:text-sm ${
+                                                className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-extrabold transition ${
                                                     billInfo.hasDifferentTermsInCart
                                                         ? "bg-indigo-600 text-white hover:bg-indigo-700"
                                                         : billInfo.totalQty > 0
@@ -2103,7 +2118,7 @@ export function BusinessProWorkspace() {
                                             >
                                                 {billInfo.hasDifferentTermsInCart ? (
                                                     <>
-                                                        <Plus className="h-4 w-4" /> Add as Entry #{billInfo.variantCount + 1}
+                                                        <Plus className="h-4 w-4" /> Add Entry #{billInfo.variantCount + 1}
                                                     </>
                                                 ) : billInfo.totalQty > 0 ? (
                                                     <>
@@ -2119,7 +2134,7 @@ export function BusinessProWorkspace() {
                                             <button
                                                 type="button"
                                                 onClick={() => openPublishModal(p)}
-                                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-2.5 text-xs font-extrabold text-white transition hover:bg-blue-700 sm:text-sm"
+                                                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-blue-600 py-3 text-sm font-extrabold text-white transition hover:bg-blue-700"
                                             >
                                                 <Share2 className="h-4 w-4" /> Post IG &amp; FB
                                             </button>
@@ -2127,14 +2142,14 @@ export function BusinessProWorkspace() {
                                             <button
                                                 type="button"
                                                 onClick={() => setEditingProductId(isEditing ? null : p.id)}
-                                                className={`inline-flex h-10 shrink-0 items-center justify-center gap-1 rounded-2xl border px-3 text-xs font-extrabold transition ${
+                                                className={`inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-2xl border px-3.5 text-sm font-extrabold transition ${
                                                     isEditing
                                                         ? "border-blue-500 bg-blue-50 text-blue-700"
                                                         : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
                                                 }`}
                                                 title="Edit Cost, Margin % & GST %"
                                             >
-                                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                                <SlidersHorizontal className="h-4 w-4" />
                                                 <span className="hidden sm:inline">Price</span>
                                             </button>
                                         </div>
@@ -2557,40 +2572,40 @@ export function BusinessProWorkspace() {
                                 const { overdue, daysOverdue } = isInvoiceOverdue(inv);
                                 const isConvertible = inv.docType && inv.docType !== "tax_invoice";
                                 return (
-                                    <div key={inv.id} className="p-4">
-                                        <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div key={inv.id} className="p-5">
+                                        <div className="flex flex-wrap items-start justify-between gap-3">
                                             <button type="button" onClick={() => setCreatedDocModal(inv)} className="text-left hover:text-blue-700">
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-700">
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 text-xs font-extrabold text-slate-700">
                                                         {cfg.shortLabel}
                                                     </span>
-                                                    <span className="font-mono text-xs font-black text-slate-900">{inv.invoiceNumber}</span>
+                                                    <span className="font-mono text-sm font-black text-slate-900">{inv.invoiceNumber}</span>
                                                     {overdue && (
-                                                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-black text-rose-700">
+                                                        <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-black text-rose-700">
                                                             Overdue {daysOverdue}d
                                                         </span>
                                                     )}
                                                 </div>
-                                                <p className="mt-1 text-sm font-extrabold text-slate-900">{inv.customerName}</p>
-                                                <p className="text-xs text-slate-500">
+                                                <p className="mt-1.5 text-base font-extrabold text-slate-900">{inv.customerName}</p>
+                                                <p className="mt-0.5 text-sm font-medium text-slate-600">
                                                     {inv.date} · {inv.lines?.length || 0} line(s)
                                                     {Number(inv.balanceDue || 0) > 0 && !isConvertible ? ` · Balance ${formatINR(inv.balanceDue)}` : !isConvertible ? " · Paid ✓" : ""}
                                                 </p>
                                             </button>
 
                                             <div className="text-right">
-                                                <p className="text-base font-black text-slate-900">{formatINR(inv.grandTotal)}</p>
+                                                <p className="text-xl font-black text-slate-900">{formatINR(inv.grandTotal)}</p>
                                                 {showProfit && (
-                                                    <p className="text-xs font-bold text-emerald-700">Profit +{formatINR(inv.totalProfit)}</p>
+                                                    <p className="text-sm font-bold text-emerald-700">Profit +{formatINR(inv.totalProfit)}</p>
                                                 )}
                                             </div>
                                         </div>
 
-                                        <div className="mt-2.5 flex flex-wrap gap-2">
+                                        <div className="mt-3.5 flex flex-wrap gap-2.5">
                                             <button
                                                 type="button"
                                                 onClick={() => setCreatedDocModal(inv)}
-                                                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50"
                                             >
                                                 Open / Print
                                             </button>
@@ -2598,14 +2613,14 @@ export function BusinessProWorkspace() {
                                                 href={buildWhatsAppLink(inv.customerPhone, buildInvoiceWhatsAppText(inv, state.profile))}
                                                 target="_blank"
                                                 rel="noreferrer"
-                                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100"
+                                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-extrabold text-emerald-800 hover:bg-emerald-100"
                                             >
-                                                <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
+                                                <MessageCircle className="h-4 w-4" /> WhatsApp
                                             </a>
                                             <button
                                                 type="button"
                                                 onClick={() => duplicateInvoiceToCart(inv)}
-                                                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                                                className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100"
                                             >
                                                 Re-bill
                                             </button>
@@ -2614,14 +2629,14 @@ export function BusinessProWorkspace() {
                                                     <button
                                                         type="button"
                                                         onClick={() => sendOverdueBillReminder(inv)}
-                                                        className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-rose-700"
+                                                        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-sm font-extrabold text-white hover:bg-rose-700"
                                                     >
-                                                        <BellRing className="h-3.5 w-3.5" /> Overdue Reminder
+                                                        <BellRing className="h-4 w-4" /> Overdue Reminder
                                                     </button>
                                                     <button
                                                         type="button"
                                                         onClick={() => markInvoicePaid(inv.id)}
-                                                        className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-800"
+                                                        className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-extrabold text-emerald-800"
                                                     >
                                                         Mark Paid
                                                     </button>
@@ -2631,7 +2646,7 @@ export function BusinessProWorkspace() {
                                                 <button
                                                     type="button"
                                                     onClick={() => convertDocToTaxInvoice(inv)}
-                                                    className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-700"
+                                                    className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-extrabold text-white hover:bg-blue-700"
                                                 >
                                                     Convert to Tax Invoice →
                                                 </button>
@@ -2703,7 +2718,7 @@ export function BusinessProWorkspace() {
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 2xl:grid-cols-3">
                             {filteredJobs.map((job) => {
                                 const step = stageIdx(job.stage);
                                 const balance = Math.max(0, Number(job.estimatedAmount || 0) - Number(job.advancePaid || 0));
@@ -2712,45 +2727,45 @@ export function BusinessProWorkspace() {
                                 const nextStageObj = UNIVERSAL_STAGES[step + 1] || null;
 
                                 return (
-                                    <div key={job.id} className={`dashboard-card p-5 ${uncollectedDays >= uncollectedThreshold ? "ring-1 ring-amber-300" : ""}`}>
-                                        <div className="flex items-start justify-between gap-2">
+                                    <div key={job.id} className={`dashboard-card p-6 ${uncollectedDays >= uncollectedThreshold ? "ring-1 ring-amber-300" : ""}`}>
+                                        <div className="flex items-start justify-between gap-3">
                                             <div>
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-extrabold text-slate-700">
+                                                    <span className="rounded-lg bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-slate-700">
                                                         {job.jobNumber}
                                                     </span>
-                                                    <span className="text-xs font-bold text-blue-600">{job.jobType}</span>
+                                                    <span className="text-sm font-bold text-blue-600">{job.jobType}</span>
                                                     {uncollectedDays >= uncollectedThreshold && (
-                                                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-800">
-                                                            <Clock className="h-3 w-3" /> Not Collected · {uncollectedDays}d
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-800">
+                                                            <Clock className="h-3.5 w-3.5" /> Not Collected · {uncollectedDays}d
                                                         </span>
                                                     )}
                                                 </div>
-                                                <h3 className="mt-1.5 text-base font-black text-slate-900">
+                                                <h3 className="mt-2 text-lg font-black text-slate-900">
                                                     {job.customerName}
                                                     {job.customerPhone && (
                                                         <a
                                                             href={buildWhatsAppLink(job.customerPhone, `Hi ${job.customerName}, update regarding ${job.jobNumber} (${job.itemTitle}) from ${state.profile.showroomName}.`)}
                                                             target="_blank"
                                                             rel="noreferrer"
-                                                            className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
+                                                            className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100"
                                                         >
-                                                            <MessageCircle className="h-3 w-3" /> {job.customerPhone}
+                                                            <MessageCircle className="h-3.5 w-3.5" /> {job.customerPhone}
                                                         </a>
                                                     )}
                                                 </h3>
-                                                <p className="text-sm font-medium text-slate-600">{job.itemTitle}</p>
+                                                <p className="mt-0.5 text-sm font-medium text-slate-700 sm:text-base">{job.itemTitle}</p>
                                             </div>
                                             <div className="text-right">
-                                                <p className="text-[11px] font-semibold text-slate-400">Balance</p>
-                                                <p className={`text-base font-black ${balance > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                                                <p className="text-xs font-semibold text-slate-500">Balance</p>
+                                                <p className={`text-lg font-black ${balance > 0 ? "text-amber-700" : "text-emerald-700"}`}>
                                                     {balance > 0 ? formatINR(balance) : "Paid ✓"}
                                                 </p>
                                                 {balance > 0 && (
                                                     <button
                                                         type="button"
                                                         onClick={() => markJobPaid(job.id)}
-                                                        className="mt-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700 hover:bg-emerald-100"
+                                                        className="mt-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-extrabold text-emerald-700 hover:bg-emerald-100"
                                                     >
                                                         Mark Paid
                                                     </button>
@@ -2758,24 +2773,24 @@ export function BusinessProWorkspace() {
                                             </div>
                                         </div>
 
-                                        <div className="mt-4 grid grid-cols-4 gap-1.5">
+                                        <div className="mt-4 grid grid-cols-4 gap-2">
                                             {UNIVERSAL_STAGES.map((st, idx) => (
-                                                <div key={st.id} className="space-y-1">
-                                                    <div className={`h-1.5 rounded-full ${idx <= step ? "bg-emerald-500" : "bg-slate-200"}`} />
-                                                    <p className={`truncate text-[10px] font-bold ${idx === step ? "text-slate-900" : "text-slate-400"}`}>
+                                                <div key={st.id} className="space-y-1.5">
+                                                    <div className={`h-2 rounded-full ${idx <= step ? "bg-emerald-500" : "bg-slate-200"}`} />
+                                                    <p className={`truncate text-xs font-bold ${idx === step ? "text-slate-900" : "text-slate-500"}`}>
                                                         {st.shortLabel}
                                                     </p>
                                                 </div>
                                             ))}
                                         </div>
 
-                                        <div className="mt-4 flex flex-wrap gap-2">
+                                        <div className="mt-5 flex flex-wrap gap-2.5">
                                             {job.stage === "ready_pickup" ? (
                                                 <>
                                                     <button
                                                         type="button"
                                                         onClick={() => sendJobReminder(job, uncollectedDays >= uncollectedThreshold ? "uncollected" : "auto")}
-                                                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold text-white sm:text-sm ${
+                                                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-extrabold text-white ${
                                                             uncollectedDays >= uncollectedThreshold ? "bg-amber-600 hover:bg-amber-700" : "bg-emerald-600 hover:bg-emerald-700"
                                                         }`}
                                                     >
@@ -2785,7 +2800,7 @@ export function BusinessProWorkspace() {
                                                     <button
                                                         type="button"
                                                         onClick={() => advanceJobStage(job, "delivered")}
-                                                        className="rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
+                                                        className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-extrabold text-slate-700 hover:bg-slate-50"
                                                     >
                                                         Mark Done
                                                     </button>
@@ -2795,7 +2810,7 @@ export function BusinessProWorkspace() {
                                                     <button
                                                         type="button"
                                                         onClick={() => advanceJobStage(job, nextStageObj.id)}
-                                                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-extrabold text-white sm:text-sm ${
+                                                        className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl py-3 text-sm font-extrabold text-white ${
                                                             nextStageObj.id === "ready_pickup" ? "bg-emerald-600 hover:bg-emerald-700" : "bg-slate-900 hover:bg-slate-800"
                                                         }`}
                                                     >
@@ -2806,7 +2821,7 @@ export function BusinessProWorkspace() {
                                                         <button
                                                             type="button"
                                                             onClick={() => sendJobReminder(job, "payment")}
-                                                            className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-extrabold text-amber-800"
+                                                            className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-extrabold text-amber-800"
                                                         >
                                                             Remind Balance
                                                         </button>
@@ -2816,7 +2831,7 @@ export function BusinessProWorkspace() {
                                                 <button
                                                     type="button"
                                                     onClick={() => sendJobReminder(job, "auto")}
-                                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-extrabold text-slate-700"
+                                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white py-3 text-sm font-extrabold text-slate-700"
                                                 >
                                                     <MessageCircle className="h-4 w-4 text-emerald-600" /> Send Follow-Up
                                                 </button>
