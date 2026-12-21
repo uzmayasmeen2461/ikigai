@@ -13,6 +13,7 @@ const navItems = [
     { label: "Home", href: "/", match: "/" },
     { label: "Services", href: "/services", match: "/services" },
     { label: "Pricing", href: "/pricing", match: "/pricing" },
+    { label: "Download App", href: "/download", match: "/download" },
 ];
 
 export default function Navbar() {

@@ -7,6 +7,7 @@ const footerGroups = [
         title: "Company",
         links: [
             { label: "Home", href: "/" },
+            { label: "Download App", href: "/download" },
             { label: "Dashboard", href: "/dashboard" },
             { label: "Contact Us", href: "/contact" },
         ],

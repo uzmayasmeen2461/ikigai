@@ -1,0 +1,32 @@
+{
+  "appId": "digital.orva.app",
+  "appName": "ORVA",
+  "webDir": "capacitor-web",
+  "server": {
+    "url": "https://www.orva.digital/dashboard",
+    "cleartext": false,
+    "androidScheme": "https",
+    "iosScheme": "https",
+    "allowNavigation": [
+      "orva.digital",
+      "*.orva.digital",
+      "*.supabase.co",
+      "accounts.google.com",
+      "www.facebook.com",
+      "m.facebook.com",
+      "www.instagram.com"
+    ]
+  },
+  "android": {
+    "backgroundColor": "#0c1626",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "ios": {
+    "backgroundColor": "#0c1626",
+    "contentInset": "automatic",
+    "allowsLinkPreview": false,
+    "preferredContentMode": "mobile"
+  }
+}

@@ -6,9 +6,16 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "cap:sync": "cap sync",
+    "cap:android": "cap sync android",
+    "cap:ios": "cap sync ios"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "@supabase/supabase-js": "^2.102.1",
     "cloudinary": "^2.10.0",
     "jszip": "^3.10.1",
@@ -22,6 +29,7 @@
     "resend": "^6.9.4"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "@tailwindcss/postcss": "^4.2.2",
     "eslint": "^9",
     "eslint-config-next": "16.2.1",
