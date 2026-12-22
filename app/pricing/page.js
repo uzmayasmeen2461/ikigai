@@ -10,9 +10,11 @@ import {
     Store,
 } from "lucide-react";
 import { formatINR } from "../lib/pricing";
+import { RazorpayPlanCheckoutButton } from "../../components/RazorpayPlanCheckoutButton";
 
 const plans = [
     {
+        slug: "free-trial",
         name: "Free Trial",
         price: 0,
         period: "3 days",
@@ -30,6 +32,7 @@ const plans = [
         featured: false,
     },
     {
+        slug: "initial-setup",
         name: "Initial Setup",
         price: 2000,
         period: "one-time",
@@ -48,6 +51,7 @@ const plans = [
         featured: true,
     },
     {
+        slug: "catalog-management",
         name: "Catalog Management",
         price: 7000,
         period: "/3 months",
@@ -66,6 +70,7 @@ const plans = [
         featured: false,
     },
     {
+        slug: "advanced-automation",
         name: "Advanced Automation",
         price: 15000,
         period: "/3 months",
@@ -84,6 +89,7 @@ const plans = [
         featured: false,
     },
     {
+        slug: "business-pro",
         name: "ORVA Business Pro",
         price: 30000,
         period: "all-in-one",
@@ -157,10 +163,34 @@ function PlanCard({ plan }) {
                 ))}
             </div>
 
-            <Link href="/auth" className={plan.featured ? "btn-primary mt-8 w-full" : "btn-secondary mt-8 w-full"}>
-                {plan.cta}
-                <ArrowRight className="ml-2 h-4 w-4" />
-            </Link>
+            <div className="mt-8 space-y-2.5">
+                {plan.price > 0 ? (
+                    <>
+                        <RazorpayPlanCheckoutButton
+                            planSlug={plan.slug}
+                            label={`Pay ${formatINR(plan.price)} (UPI / Card)`}
+                            className={
+                                plan.featured
+                                    ? "orva-liquid-pill-btn inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold"
+                                    : "btn-primary inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3 text-sm font-bold"
+                            }
+                        />
+                        <a
+                            href={`https://wa.me/919281307982?text=${encodeURIComponent(`Hi ORVA Admin, I have a question about the ${plan.name} (${formatINR(plan.price)}) plan.`)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block text-center text-xs font-semibold text-[var(--mid)] transition hover:text-[var(--accent)]"
+                        >
+                            Or chat with ORVA Admin on WhatsApp →
+                        </a>
+                    </>
+                ) : (
+                    <Link href="/auth" className="btn-secondary w-full rounded-full">
+                        {plan.cta}
+                        <ArrowRight className="ml-2 h-4 w-4" />
+                    </Link>
+                )}
+            </div>
         </article>
     );
 }

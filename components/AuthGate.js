@@ -16,6 +16,7 @@ import {
 import { supabase } from "../app/lib/supabase";
 import { dashboardForRole, getUserRole } from "../app/lib/authRouting";
 import { BRAND } from "../config/branding";
+import { RazorpayPlanCheckoutButton } from "./RazorpayPlanCheckoutButton";
 
 const TrialStatusContext = createContext(null);
 
@@ -78,6 +79,7 @@ function formatTrialIst(value) {
 }
 
 function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking }) {
+    const [selectedPlanSlug, setSelectedPlanSlug] = useState("advanced-automation");
     const contactEmail = trialInfo?.adminContact?.email || BRAND.supportEmail;
     const contactPhone = trialInfo?.adminContact?.phone || "+91 92813 07982";
     const telDigits = contactPhone.replace(/[^\d+]/g, "") || "+919281307982";
@@ -110,8 +112,48 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                     </p>
                 </div>
 
-                <div className="mt-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-emerald-700">ORVA Admin Mobile / WhatsApp</p>
+                <div className="mt-5 rounded-2xl border border-blue-200 bg-blue-50/75 p-4">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-blue-700">
+                        Option 1 · Instant Unlock via UPI / Card (Razorpay)
+                    </p>
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                        {[
+                            { slug: "initial-setup", name: "Setup", price: "₹2,000", sub: "30 days" },
+                            { slug: "catalog-management", name: "Catalog", price: "₹7,000", sub: "3 months" },
+                            { slug: "advanced-automation", name: "Automation", price: "₹15,000", sub: "3 months" },
+                            { slug: "business-pro", name: "Business Pro", price: "₹30,000", sub: "All-in-one" },
+                        ].map((opt) => (
+                            <button
+                                key={opt.slug}
+                                type="button"
+                                onClick={() => setSelectedPlanSlug(opt.slug)}
+                                className={`cursor-pointer rounded-xl border p-2.5 text-left transition ${
+                                    selectedPlanSlug === opt.slug
+                                        ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                                        : "border-blue-200 bg-white text-slate-900 hover:border-blue-400"
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-1 text-xs font-extrabold">
+                                    <span>{opt.name}</span>
+                                    <span>{opt.price}</span>
+                                </div>
+                                <div className={`mt-0.5 text-[10px] font-semibold ${selectedPlanSlug === opt.slug ? "text-blue-100" : "text-slate-500"}`}>
+                                    {opt.sub} · All-inclusive
+                                </div>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="mt-3">
+                        <RazorpayPlanCheckoutButton
+                            planSlug={selectedPlanSlug}
+                            label="Pay & Unlock Account Instantly"
+                            onSuccess={() => onRefresh?.()}
+                        />
+                    </div>
+                </div>
+
+                <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-emerald-700">Option 2 · ORVA Admin Mobile / WhatsApp</p>
                     <a
                         href={`tel:${telDigits}`}
                         className="mt-1 inline-block text-2xl font-black tracking-tight text-emerald-950 hover:underline sm:text-3xl"

@@ -25,6 +25,7 @@ import {
     Zap,
 } from "lucide-react";
 import { OrvaCosmicGlacierBackdrop } from "./OrvaCosmicGlacierBackdrop";
+import { RazorpayPlanCheckoutButton } from "./RazorpayPlanCheckoutButton";
 
 const rotatingOutcomes = [
     "customers",
@@ -283,6 +284,7 @@ const impactTabs = [
 
 const homePricingPlans = [
     {
+        slug: "free-trial",
         name: "Free Trial",
         price: "₹0",
         period: "3 days",
@@ -298,6 +300,7 @@ const homePricingPlans = [
         href: "/auth",
     },
     {
+        slug: "advanced-automation",
         name: "Advanced Automation",
         price: "₹15,000",
         period: "/3 months",
@@ -313,6 +316,7 @@ const homePricingPlans = [
         href: "/pricing",
     },
     {
+        slug: "business-pro",
         name: "ORVA Business Pro",
         price: "₹30,000",
         period: "all-in-one",
@@ -1335,19 +1339,45 @@ export function OrvaLiquidHome() {
                                     ))}
                                 </ul>
 
-                                <a
-                                    href={plan.href}
-                                    target={plan.external ? "_blank" : undefined}
-                                    rel={plan.external ? "noreferrer" : undefined}
-                                    className={`mt-7 inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition ${
-                                        plan.featured
-                                            ? "bg-white text-slate-950 hover:bg-blue-50"
-                                            : "orva-liquid-pill-btn"
-                                    }`}
-                                >
-                                    {plan.cta}
-                                    <ArrowRight className="h-4 w-4" />
-                                </a>
+                                <div className="mt-7 space-y-2.5">
+                                    {plan.slug === "free-trial" ? (
+                                        <a
+                                            href={plan.href}
+                                            className="orva-liquid-pill-btn inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition"
+                                        >
+                                            {plan.cta}
+                                            <ArrowRight className="h-4 w-4" />
+                                        </a>
+                                    ) : (
+                                        <>
+                                            <RazorpayPlanCheckoutButton
+                                                planSlug={plan.slug}
+                                                label={`Pay ${plan.price} (UPI / Card)`}
+                                                className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition ${
+                                                    plan.featured
+                                                        ? "bg-white text-slate-950 hover:bg-blue-50"
+                                                        : "orva-liquid-pill-btn"
+                                                }`}
+                                            />
+                                            <a
+                                                href={
+                                                    plan.external
+                                                        ? plan.href
+                                                        : `https://wa.me/919281307982?text=${encodeURIComponent(`Hi ORVA Admin, I am interested in ${plan.name} (${plan.price}).`)}`
+                                                }
+                                                target="_blank"
+                                                rel="noreferrer"
+                                                className={`block text-center text-xs font-semibold transition ${
+                                                    plan.featured
+                                                        ? "text-sky-300 hover:text-white"
+                                                        : "text-slate-500 hover:text-blue-700"
+                                                }`}
+                                            >
+                                                Or talk to ORVA Admin on WhatsApp →
+                                            </a>
+                                        </>
+                                    )}
+                                </div>
                             </article>
                         ))}
                     </div>
