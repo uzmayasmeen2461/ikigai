@@ -284,55 +284,60 @@ const impactTabs = [
 
 const homePricingPlans = [
     {
-        slug: "free-trial",
-        name: "Free Trial",
-        price: "₹0",
-        period: "3 days",
-        badge: "Start free",
-        description: "Test ORVA on your phone or desktop with full access for 3 days.",
+        slug: "initial-setup",
+        name: "One-Time Setup",
+        price: "₹1,999",
+        period: "one-time",
+        badge: "Done-For-You Setup",
+        description: "Get your ORVA workspace, product catalog, and social pages configured cleanly from day one.",
         features: [
-            "AI inventory from photos or Excel/CSV",
-            "Reel, Carousel & Story Studio",
-            "AI Teammates (Magic Ads & Reply Agent)",
-            "Instagram & Facebook publishing preview",
+            "Complete ORVA workspace onboarding",
+            "Excel/CSV/Tally or photo + price catalog setup",
+            "AI photo-to-product matching & cleanup",
+            "Instagram & Facebook Business connection",
+            "First week of ready-to-publish content prepared",
         ],
-        cta: "Start 3-Day Free Trial",
-        href: "/auth",
+        cta: "Pay ₹1,999 (UPI / Card)",
+        href: "/pricing",
     },
     {
-        slug: "advanced-automation",
-        name: "Advanced Automation",
-        price: "₹15,000",
-        period: "/3 months",
-        badge: "Growth",
-        description: "Automated campaign scheduling, 24/7 IG & FB auto-posting, and AI Teammates.",
+        slug: "orva-growth",
+        name: "ORVA Growth",
+        price: "₹2,500",
+        period: "/month",
+        badge: "Most Popular",
+        description: "All-in-one AI marketing for shops, boutiques, salons, kitchens & growing brands.",
         features: [
-            "24/7 auto-posting pipeline for IG & FB",
-            "Marketing Content campaigns (any video format)",
-            "Full AI Teammates (Ads, Brain & Reply Agent)",
-            "Priority onboarding & publishing support",
+            "AI Inventory & Universal Product Catalog",
+            "Reel Studio, Carousel Studio & Story Studio",
+            "24/7 Automated Instagram & Facebook Posting",
+            "Upload any video or reel format for campaigns",
+            "Built-in organic reach optimization on every post",
+            "AI Teammates: Magic Ads, Brain, DM & Review Replies",
+            "iPhone & Android Mobile App included",
         ],
-        cta: "Explore Automation",
+        cta: "Pay ₹2,500/mo (UPI / Card)",
         href: "/pricing",
     },
     {
         slug: "business-pro",
         name: "ORVA Business Pro",
-        price: "₹30,000",
-        period: "all-in-one",
-        badge: "Business Pro",
+        price: "₹4,000",
+        period: "/month",
+        badge: "All-in-One OS",
         featured: true,
         description:
-            "Complete showroom & service OS — per-item margin + GST billing, Tally/Excel sync, WhatsApp CRM & full ORVA AI marketing.",
+            "Complete showroom & service OS — per-item margin + GST billing, Tally/Excel AI sync, WhatsApp CRM & full ORVA Growth included.",
         features: [
+            "Includes EVERYTHING in ORVA Growth (₹2,500 value)",
             "Per-product Profit Margin % + split GST billing",
             "Estimates, Quotations, Proforma & Tax Invoices",
-            "Tally / Excel import + AI Vision photo auto-mapping",
+            "Tally / Excel import + AI Vision bulk photo auto-map",
+            "1-Click Publish items straight to IG & FB + Reels",
             "Overdue payment & pickup WhatsApp alerts",
-            "Includes full ORVA IG/FB Studios & AI Teammates",
         ],
-        cta: "Request Business Pro",
-        href: "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20I%20am%20interested%20in%20ORVA%20Business%20Pro%20(%E2%82%B930%2C000).",
+        cta: "Pay ₹4,000/mo (UPI / Card)",
+        href: "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20I%20am%20interested%20in%20ORVA%20Business%20Pro%20(%E2%82%B94%2C000%2Fmo).",
         external: true,
     },
 ];
@@ -464,24 +469,24 @@ export function OrvaLiquidHome() {
     ];
 
     return (
-        <main className="relative overflow-x-clip bg-[#F7F9FC] text-slate-900">
+        <main className="orva-light-scope relative overflow-x-clip bg-[#F7F9FC] text-slate-900">
             {/* Ambient Liquid Orbs */}
             <div
                 aria-hidden="true"
-                className="orva-orb-a pointer-events-none absolute -left-32 top-16 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.22),rgba(37,99,235,0.08)_55%,transparent_72%)] blur-3xl"
+                className="orva-orb-a pointer-events-none absolute -left-32 top-16 h-[420px] w-[420px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.18),rgba(37,99,235,0.06)_55%,transparent_72%)] blur-3xl"
             />
             <div
                 aria-hidden="true"
-                className="orva-orb-b pointer-events-none absolute -right-28 top-28 h-[460px] w-[460px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.18),rgba(14,165,233,0.09)_55%,transparent_72%)] blur-3xl"
+                className="orva-orb-b pointer-events-none absolute -right-28 top-28 h-[460px] w-[460px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.14),rgba(14,165,233,0.07)_55%,transparent_72%)] blur-3xl"
             />
 
             {/* ==============================================================
                 1. LIQUID BLUR-SHIMMER HERO + INTERACTIVE LIVE WORKSPACE
             ============================================================== */}
             <section className="relative overflow-hidden px-4 pb-16 pt-12 sm:px-6 sm:pt-16 md:pb-24 md:pt-20">
-                <OrvaCosmicGlacierBackdrop variant="light" />
+                <OrvaCosmicGlacierBackdrop variant="light" className="opacity-65" />
                 <div className="relative z-10 mx-auto max-w-5xl text-center">
-                    <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/80 bg-white/80 px-4 py-1.5 text-xs font-bold tracking-wide text-blue-700 shadow-xs backdrop-blur-md">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-white px-4 py-1.5 text-xs font-bold tracking-wide text-blue-700 shadow-xs">
                         <span className="relative flex h-2 w-2">
                             <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-500 opacity-75" />
                             <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-600" />
@@ -489,18 +494,18 @@ export function OrvaLiquidHome() {
                         AI Marketing Teammates + Business Pro OS
                     </div>
 
-                    <h1 className="mx-auto mt-6 max-w-4xl font-display text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-slate-950 sm:text-6xl md:text-[68px]">
-                        AI teammates that bring you{" "}
-                        <span className="inline-block min-w-[210px] sm:min-w-[320px]">
+                    <h1 className="mx-auto mt-6 max-w-4xl font-display text-[36px] font-bold leading-[1.15] tracking-[-0.03em] text-slate-950 sm:text-6xl md:text-[68px]">
+                        <span>AI teammates that bring you</span>{" "}
+                        <span className="mt-1 block sm:mt-0 sm:inline-block sm:min-w-[320px]">
                             <span key={rotatingOutcomes[wordIndex]} className="orva-liquid-word">
                                 {rotatingOutcomes[wordIndex]}
                             </span>
                         </span>
                     </h1>
 
-                    <p className="mx-auto mt-5 max-w-2xl text-base font-medium leading-7 text-slate-600 sm:text-lg">
+                    <p className="mx-auto mt-5 max-w-2xl text-base font-medium leading-7 text-slate-700 sm:text-lg">
                         for every channel your business runs on.{" "}
-                        <span className="font-semibold text-slate-900">
+                        <span className="font-bold text-slate-950">
                             Instagram. Facebook. Ads. WhatsApp. GST Billing.
                         </span>
                     </p>
@@ -1263,8 +1268,8 @@ export function OrvaLiquidHome() {
                         <h2 className="mt-2 font-display text-3xl font-bold tracking-tight text-slate-950 sm:text-5xl">
                             Simple, transparent plans for every stage.
                         </h2>
-                        <p className="mt-3 text-base text-slate-600">
-                            Start with a strict 3-day free trial, grow with automated IG &amp; FB publishing + AI Teammates, or unlock the complete ORVA Business Pro suite.
+                        <p className="mt-3 text-base text-slate-700">
+                            Start with a strict <strong>3-day free trial (₹0)</strong>. Upgrade anytime with instant Razorpay UPI / Card checkout — flat, budget-friendly plans built for real businesses.
                         </p>
                     </div>
 
@@ -1274,8 +1279,8 @@ export function OrvaLiquidHome() {
                                 key={plan.name}
                                 className={`orva-specular-card flex h-full flex-col rounded-[28px] border p-7 ${
                                     plan.featured
-                                        ? "border-blue-600 bg-gradient-to-b from-slate-950 via-[#102145] to-slate-900 text-white shadow-[0_26px_64px_rgba(27,79,216,0.28)] sm:col-span-2 lg:col-span-1"
-                                        : "border-slate-200 bg-[#F8FAFD] text-slate-900 shadow-xs"
+                                        ? "border-blue-600 bg-slate-950 text-white shadow-[0_26px_64px_rgba(27,79,216,0.28)] sm:col-span-2 lg:col-span-1"
+                                        : "border-slate-200 bg-white text-slate-900 shadow-sm"
                                 }`}
                             >
                                 <div className="flex items-center justify-between gap-2">
@@ -1291,7 +1296,7 @@ export function OrvaLiquidHome() {
                                     </span>
                                     <span
                                         className={`text-xs font-bold ${
-                                            plan.featured ? "text-emerald-300" : "text-slate-500"
+                                            plan.featured ? "text-emerald-300" : "text-slate-600"
                                         }`}
                                     >
                                         {plan.period}
@@ -1340,46 +1345,71 @@ export function OrvaLiquidHome() {
                                 </ul>
 
                                 <div className="mt-7 space-y-2.5">
-                                    {plan.slug === "free-trial" ? (
-                                        <a
-                                            href={plan.href}
-                                            className="orva-liquid-pill-btn inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition"
-                                        >
-                                            {plan.cta}
-                                            <ArrowRight className="h-4 w-4" />
-                                        </a>
-                                    ) : (
-                                        <>
-                                            <RazorpayPlanCheckoutButton
-                                                planSlug={plan.slug}
-                                                label={`Pay ${plan.price} (UPI / Card)`}
-                                                className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition ${
-                                                    plan.featured
-                                                        ? "bg-white text-slate-950 hover:bg-blue-50"
-                                                        : "orva-liquid-pill-btn"
-                                                }`}
-                                            />
-                                            <a
-                                                href={
-                                                    plan.external
-                                                        ? plan.href
-                                                        : `https://wa.me/919281307982?text=${encodeURIComponent(`Hi ORVA Admin, I am interested in ${plan.name} (${plan.price}).`)}`
-                                                }
-                                                target="_blank"
-                                                rel="noreferrer"
-                                                className={`block text-center text-xs font-semibold transition ${
-                                                    plan.featured
-                                                        ? "text-sky-300 hover:text-white"
-                                                        : "text-slate-500 hover:text-blue-700"
-                                                }`}
-                                            >
-                                                Or talk to ORVA Admin on WhatsApp →
-                                            </a>
-                                        </>
-                                    )}
+                                    <RazorpayPlanCheckoutButton
+                                        planSlug={plan.slug}
+                                        label={plan.cta}
+                                        className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition ${
+                                            plan.featured
+                                                ? "bg-white text-slate-950 hover:bg-blue-50"
+                                                : "orva-liquid-pill-btn"
+                                        }`}
+                                    />
+                                    <a
+                                        href={
+                                            plan.external
+                                                ? plan.href
+                                                : `https://wa.me/919281307982?text=${encodeURIComponent(`Hi ORVA Admin, I am interested in ${plan.name} (${plan.price} ${plan.period}).`)}`
+                                        }
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className={`block text-center text-xs font-semibold transition ${
+                                            plan.featured
+                                                ? "text-sky-300 hover:text-white"
+                                                : "text-slate-600 hover:text-blue-700"
+                                        }`}
+                                    >
+                                        Or talk to ORVA Admin on WhatsApp →
+                                    </a>
                                 </div>
                             </article>
                         ))}
+                    </div>
+
+                    {/* Managed Ads Add-On Spotlight */}
+                    <div className="mt-8 rounded-3xl border border-blue-200 bg-gradient-to-r from-[#0f1f40] via-[#132957] to-[#1b4fd8] p-6 text-white shadow-xl sm:p-8">
+                        <div className="grid items-center gap-6 lg:grid-cols-[1.4fr_0.85fr]">
+                            <div>
+                                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-400/20 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
+                                    <Megaphone className="h-3.5 w-3.5" />
+                                    Managed Ads Add-On · Lower Cost Than Agencies
+                                </span>
+                                <h3 className="mt-3 font-display text-2xl font-bold text-white sm:text-3xl">
+                                    Want us to run your Instagram, Facebook &amp; WhatsApp Ads?
+                                </h3>
+                                <p className="mt-2 text-sm leading-6 text-blue-100">
+                                    Get done-for-you ad creatives, local showroom targeting, and daily campaign optimization for just <strong className="text-white">₹4,999/month</strong> — far lower than typical ad agencies — plus your own direct ad budget paid straight to Meta or Google with zero hidden markup.
+                                </p>
+                            </div>
+                            <div className="rounded-2xl border border-white/20 bg-white/10 p-5 backdrop-blur-md">
+                                <div className="flex items-baseline gap-2">
+                                    <span className="text-3xl font-black text-white">₹4,999</span>
+                                    <span className="text-xs font-bold text-sky-200">/month + client ad budget</span>
+                                </div>
+                                <div className="mt-4 space-y-2">
+                                    <RazorpayPlanCheckoutButton
+                                        planSlug="managed-ads"
+                                        label="Add Managed Ads — ₹4,999/mo"
+                                        className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-extrabold text-slate-950 transition hover:bg-blue-50"
+                                    />
+                                    <Link
+                                        href="/pricing"
+                                        className="block text-center text-xs font-bold text-sky-200 hover:text-white"
+                                    >
+                                        See full plan comparison →
+                                    </Link>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>

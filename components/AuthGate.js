@@ -79,7 +79,7 @@ function formatTrialIst(value) {
 }
 
 function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking }) {
-    const [selectedPlanSlug, setSelectedPlanSlug] = useState("advanced-automation");
+    const [selectedPlanSlug, setSelectedPlanSlug] = useState("orva-growth");
     const contactEmail = trialInfo?.adminContact?.email || BRAND.supportEmail;
     const contactPhone = trialInfo?.adminContact?.phone || "+91 92813 07982";
     const telDigits = contactPhone.replace(/[^\d+]/g, "") || "+919281307982";
@@ -118,10 +118,10 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                     </p>
                     <div className="mt-3 grid grid-cols-2 gap-2">
                         {[
-                            { slug: "initial-setup", name: "Setup", price: "₹2,000", sub: "30 days" },
-                            { slug: "catalog-management", name: "Catalog", price: "₹7,000", sub: "3 months" },
-                            { slug: "advanced-automation", name: "Automation", price: "₹15,000", sub: "3 months" },
-                            { slug: "business-pro", name: "Business Pro", price: "₹30,000", sub: "All-in-one" },
+                            { slug: "initial-setup", name: "One-Time Setup", price: "₹1,999", sub: "One-time setup" },
+                            { slug: "orva-growth", name: "ORVA Growth", price: "₹2,500", sub: "Per month" },
+                            { slug: "business-pro", name: "Business Pro", price: "₹4,000", sub: "All-in-one / mo" },
+                            { slug: "managed-ads", name: "Managed Ads", price: "₹4,999", sub: "/mo + ad budget" },
                         ].map((opt) => (
                             <button
                                 key={opt.slug}

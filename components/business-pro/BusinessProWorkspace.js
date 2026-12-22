@@ -1422,7 +1422,7 @@ export function BusinessProWorkspace() {
     const activeDocConfig = getDocTypeConfig(docType);
 
     return (
-        <div className="pb-28 text-[var(--ink)] sm:pb-24">
+        <div className="orva-light-scope pb-28 text-slate-900 sm:pb-24">
             <style>{`
                 @media print {
                     body * { visibility: hidden !important; }
@@ -1477,13 +1477,13 @@ export function BusinessProWorkspace() {
                         </div>
                     </div>
 
-                    {/* 4 Universal Navigation Pills — Works for Every Business */}
-                    <div className="mt-5 grid grid-cols-4 gap-2 rounded-2xl bg-slate-100/90 p-1.5">
+                    {/* 4 Crystal-Clear Navigation Tabs */}
+                    <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1.5 sm:grid-cols-4">
                         {[
-                            { id: "home", label: "Home", icon: Home, badge: overdueDocs.length + uncollectedJobs.length, badgeTone: "bg-rose-600" },
-                            { id: "catalog", label: "Catalog", icon: Package, badge: state.products.length, badgeTone: "bg-slate-700" },
-                            { id: "sales", label: "Sales", icon: Receipt, badge: cart.length, badgeTone: "bg-blue-600" },
-                            { id: "customers", label: "Customers", icon: Users, badge: readyJobsCount, badgeTone: "bg-emerald-600" },
+                            { id: "home", label: "Overview", icon: Home, badge: overdueDocs.length + uncollectedJobs.length, badgeTone: "bg-rose-600" },
+                            { id: "catalog", label: "Catalog & Photos", icon: Package, badge: state.products.length, badgeTone: "bg-slate-800" },
+                            { id: "sales", label: "Bills & Quotes", icon: Receipt, badge: cart.length, badgeTone: "bg-blue-600" },
+                            { id: "customers", label: "Orders & Alerts", icon: Users, badge: readyJobsCount, badgeTone: "bg-emerald-600" },
                         ].map((tab) => {
                             const Icon = tab.icon;
                             const active = activeView === tab.id;
@@ -1492,22 +1492,105 @@ export function BusinessProWorkspace() {
                                     key={tab.id}
                                     type="button"
                                     onClick={() => setActiveView(tab.id)}
-                                    className={`flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-extrabold transition sm:text-[15px] ${
+                                    className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-extrabold transition sm:text-sm ${
                                         active
-                                            ? "bg-white text-blue-700 shadow-sm"
-                                            : "text-slate-700 hover:text-slate-900"
+                                            ? "bg-slate-950 text-white shadow-md"
+                                            : "text-slate-700 hover:bg-white hover:text-slate-950"
                                     }`}
                                 >
-                                    <Icon className="h-4 w-4 shrink-0 sm:h-[18px] sm:w-[18px]" />
+                                    <Icon className="h-4 w-4 shrink-0" />
                                     <span className="truncate">{tab.label}</span>
                                     {tab.badge > 0 && (
-                                        <span className={`hidden rounded-full px-2 py-0.5 text-xs font-black text-white sm:inline ${tab.badgeTone}`}>
+                                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-black text-white ${tab.badgeTone}`}>
                                             {tab.badge}
                                         </span>
                                     )}
                                 </button>
                             );
                         })}
+                    </div>
+
+                    {/* ALWAYS-VISIBLE BIG PRIMARY ACTION BAR — ZERO HUNTING FOR BEGINNERS */}
+                    <div className="mt-5 rounded-2xl border border-blue-200/80 bg-blue-50/60 p-4">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-black uppercase tracking-wider text-blue-800">
+                                Quick Actions — Tap Any Button Below to Start
+                            </p>
+                            <span className="text-xs font-semibold text-slate-600">
+                                Step 1: Upload Sheet → Step 2: Upload Photos → Step 3: Create Bill or Publish
+                            </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("catalog"); setShowImportModal(true); }}
+                                className="flex cursor-pointer items-center gap-3 rounded-2xl bg-blue-600 px-4 py-3.5 text-left text-white shadow-md shadow-blue-600/25 transition hover:bg-blue-700 active:scale-[0.98]"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+                                    <Upload className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0">
+                                    <span className="block text-sm font-black leading-tight">1. Upload Excel / CSV</span>
+                                    <span className="mt-0.5 block text-[11px] font-medium text-blue-100">Import Tally or Excel sheet</span>
+                                </div>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("catalog"); setShowAutoMapModal(true); }}
+                                className="flex cursor-pointer items-center gap-3 rounded-2xl bg-indigo-600 px-4 py-3.5 text-left text-white shadow-md shadow-indigo-600/25 transition hover:bg-indigo-700 active:scale-[0.98]"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+                                    <Camera className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0">
+                                    <span className="block text-sm font-black leading-tight">2. Upload Photos (AI)</span>
+                                    <span className="mt-0.5 block text-[11px] font-medium text-indigo-100">Auto-match pics to items</span>
+                                </div>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("sales"); setSalesSubTab("builder"); }}
+                                className="flex cursor-pointer items-center gap-3 rounded-2xl bg-emerald-600 px-4 py-3.5 text-left text-white shadow-md shadow-emerald-600/25 transition hover:bg-emerald-700 active:scale-[0.98]"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20">
+                                    <Receipt className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0">
+                                    <span className="block text-sm font-black leading-tight">3. Create Bill / Quote</span>
+                                    <span className="mt-0.5 block text-[11px] font-medium text-emerald-100">GST invoice &amp; profit</span>
+                                </div>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("catalog"); setShowAddItem(true); }}
+                                className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-slate-300 bg-white px-4 py-3.5 text-left text-slate-900 shadow-xs transition hover:border-blue-500 hover:bg-slate-50 active:scale-[0.98]"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-900">
+                                    <Plus className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0">
+                                    <span className="block text-sm font-black leading-tight">+ Add 1 Product</span>
+                                    <span className="mt-0.5 block text-[11px] font-semibold text-slate-600">Manual product / service</span>
+                                </div>
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={() => { setActiveView("customers"); setShowNewJob(true); }}
+                                className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3.5 text-left text-amber-950 shadow-xs transition hover:border-amber-500 hover:bg-amber-100 active:scale-[0.98]"
+                            >
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
+                                    <Users className="h-5 w-5" />
+                                </span>
+                                <div className="min-w-0">
+                                    <span className="block text-sm font-black leading-tight">Track Order / Pickup</span>
+                                    <span className="mt-0.5 block text-[11px] font-semibold text-amber-800">WhatsApp ready alerts</span>
+                                </div>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -1798,24 +1881,24 @@ export function BusinessProWorkspace() {
                             <div className="flex flex-wrap gap-2">
                                 <button
                                     type="button"
-                                    onClick={() => setShowAddItem(true)}
-                                    className="btn-liquid flex-1 justify-center rounded-2xl py-3 text-xs font-extrabold sm:flex-none sm:px-4 sm:text-sm"
-                                >
-                                    <Plus className="h-4 w-4" /> Add Item
-                                </button>
-                                <button
-                                    type="button"
                                     onClick={() => setShowImportModal(true)}
-                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-3 text-xs font-bold text-slate-800 shadow-sm hover:bg-slate-50 sm:flex-none sm:text-sm"
+                                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-xs font-extrabold text-white shadow-md shadow-blue-600/20 hover:bg-blue-700 sm:flex-none sm:text-sm"
                                 >
-                                    <Upload className="h-4 w-4 text-blue-600" /> Import Tally / CSV
+                                    <Upload className="h-4 w-4" /> Upload Excel / CSV Sheet
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => setShowAutoMapModal(true)}
-                                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50 px-3.5 py-3 text-xs font-extrabold text-indigo-700 shadow-sm hover:bg-indigo-100 sm:flex-none sm:text-sm"
+                                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-indigo-600 px-4 py-3 text-xs font-extrabold text-white shadow-md shadow-indigo-600/20 hover:bg-indigo-700 sm:flex-none sm:text-sm"
                                 >
-                                    <Sparkles className="h-4 w-4" /> AI Auto-Map Photos
+                                    <Camera className="h-4 w-4" /> Upload Photos (AI Match)
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAddItem(true)}
+                                    className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border-2 border-slate-300 bg-white px-4 py-3 text-xs font-extrabold text-slate-900 shadow-xs hover:border-blue-500 sm:flex-none sm:text-sm"
+                                >
+                                    <Plus className="h-4 w-4" /> Add 1 Item
                                 </button>
                                 <button
                                     type="button"

@@ -1899,6 +1899,71 @@ a,
   will-change: transform;
 }
 
+/* ==========================================================================
+   Strict High-Contrast Light Scope (Prevents OS/Dashboard Dark Mode from
+   inverting light cards behind dark text on mobile or desktop!)
+   ========================================================================== */
+.orva-light-scope {
+  --ink: #0f172a;
+  --ink2: #162231;
+  --ink3: #1e293b;
+  --mid: #475569;
+  --muted: #64748b;
+  --border: #d5dfea;
+  --surface: #f4f7fb;
+  --white: #ffffff;
+  --page: #f7f9fc;
+  --accent: #1b4fd8;
+  --accent-light: #e9effe;
+  --success: #0e7a52;
+  --success-bg: #e6f5ef;
+  --warn: #854d0e;
+  --warn-bg: #fef3c7;
+  --danger: #9b1c1c;
+  --danger-bg: #fde8e8;
+  color-scheme: light;
+  color: #0f172a;
+}
+
+.orva-light-scope .bg-white {
+  background-color: #ffffff !important;
+}
+
+.orva-light-scope .orva-liquid-surface {
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-color: rgba(203, 213, 225, 0.95) !important;
+  color: #0f172a !important;
+  box-shadow:
+    0 20px 54px -18px rgba(15, 25, 35, 0.14),
+    0 2px 8px rgba(15, 25, 35, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+.orva-light-scope .dashboard-panel,
+.orva-light-scope .dashboard-card,
+.orva-light-scope .ui-card {
+  background: #ffffff !important;
+  border-color: #d5dfea !important;
+  color: #0f172a !important;
+}
+
+.orva-light-scope input,
+.orva-light-scope select,
+.orva-light-scope textarea {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.orva-nav-light {
+  color-scheme: light;
+}
+
+.orva-nav-light .bg-white,
+.orva-nav-light .orva-nav-pill-bg {
+  background-color: rgba(255, 255, 255, 0.92) !important;
+  color: #0f172a !important;
+}
+
 @keyframes orva-liquid-sheen {
   0% {
     transform: translateX(-130%) skewX(-18deg);

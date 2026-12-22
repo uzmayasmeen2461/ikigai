@@ -154,17 +154,17 @@ export default function Navbar() {
     return (
         <header
             className={`sticky top-0 z-50 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                scrolled ? "px-3 pt-3 sm:px-6" : "px-0 pt-0"
-            }`}
+                isLightHero ? "orva-nav-light" : ""
+            } ${scrolled ? "px-3 pt-3 sm:px-6" : "px-0 pt-0"}`}
         >
             <div
                 className={`mx-auto transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     scrolled
                         ? isLightHero
-                            ? "max-w-5xl rounded-full border border-white/80 bg-white/75 px-4 shadow-[0_18px_46px_-14px_rgba(15,25,35,0.2),inset_0_1px_0_rgba(255,255,255,0.95)] backdrop-blur-2xl sm:px-6"
-                            : "max-w-5xl rounded-full border border-white/15 bg-[#0c1626]/82 px-4 shadow-[0_18px_46px_-14px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-2xl sm:px-6"
+                            ? "orva-nav-pill-bg max-w-5xl rounded-full border border-slate-200/90 bg-white/92 px-4 shadow-[0_18px_46px_-14px_rgba(15,25,35,0.2)] backdrop-blur-2xl sm:px-6"
+                            : "max-w-5xl rounded-full border border-white/15 bg-[#0c1626]/88 px-4 shadow-[0_18px_46px_-14px_rgba(0,0,0,0.48)] backdrop-blur-2xl sm:px-6"
                         : isLightHero
-                            ? "max-w-full border-b border-slate-200/70 bg-[#F7F9FC]/85 px-4 backdrop-blur-xl sm:px-8"
+                            ? "orva-nav-pill-bg max-w-full border-b border-slate-200/80 bg-[#F7F9FC]/95 px-4 backdrop-blur-xl sm:px-8"
                             : "max-w-full border-b border-white/[0.06] bg-[#0f1923]/95 px-4 backdrop-blur-2xl sm:px-8"
                 }`}
             >

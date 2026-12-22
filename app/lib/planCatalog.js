@@ -1,45 +1,54 @@
 export const ORVA_PAID_PLANS = {
     "initial-setup": {
         slug: "initial-setup",
-        name: "Initial Setup",
-        amountInr: 2000,
+        name: "One-Time Setup",
+        amountInr: 1999,
         periodLabel: "one-time",
         durationDays: 30,
         unlocksBusinessPro: false,
-        description: "ORVA workspace setup, inventory cleanup & first digital catalog workspace.",
+        description:
+            "Complete workspace onboarding, Excel/CSV/Tally or photo catalog setup, Instagram & Facebook connection, and first campaign ready to publish.",
     },
-    "catalog-management": {
-        slug: "catalog-management",
-        name: "Catalog Management",
-        amountInr: 7000,
-        periodLabel: "/3 months",
-        durationDays: 90,
+    "orva-growth": {
+        slug: "orva-growth",
+        name: "ORVA Growth",
+        amountInr: 2500,
+        periodLabel: "/month",
+        durationDays: 30,
         unlocksBusinessPro: false,
-        description: "3 months of ORVA access + human-assisted WhatsApp & social catalog updates.",
-    },
-    "advanced-automation": {
-        slug: "advanced-automation",
-        name: "Advanced Automation",
-        amountInr: 15000,
-        periodLabel: "/3 months",
-        durationDays: 90,
-        unlocksBusinessPro: false,
-        description: "3 months of 24/7 IG & FB auto-posting, Marketing Content campaigns & AI Teammates.",
+        description:
+            "All-in-one AI social marketing — AI Inventory, Reel/Carousel/Story Studios, 24/7 IG & FB Auto-Posting, AI Teammates Hub & mobile app access.",
     },
     "business-pro": {
         slug: "business-pro",
         name: "ORVA Business Pro",
-        amountInr: 30000,
-        periodLabel: "all-in-one (1 year)",
-        durationDays: 365,
+        amountInr: 4000,
+        periodLabel: "/month",
+        durationDays: 30,
         unlocksBusinessPro: true,
-        description: "Complete showroom & service OS — GST billing, Tally/Excel sync, WhatsApp CRM & full ORVA AI marketing.",
+        description:
+            "Complete showroom & service OS — Per-item Margin + GST Billing, Tally/Excel AI Photo Auto-Map, WhatsApp CRM alerts & full ORVA Growth included.",
+    },
+    "managed-ads": {
+        slug: "managed-ads",
+        name: "Managed Ads Add-On",
+        amountInr: 4999,
+        periodLabel: "/month (+ ad budget)",
+        durationDays: 30,
+        unlocksBusinessPro: false,
+        description:
+            "Done-for-you Instagram, Facebook, Click-to-WhatsApp & Google Ads management at a fraction of agency cost. Client pays ad budget directly to Meta/Google.",
     },
 };
 
 export function getOrvaPaidPlan(slug = "") {
     const key = String(slug || "").trim().toLowerCase();
-    return ORVA_PAID_PLANS[key] || null;
+    if (ORVA_PAID_PLANS[key]) return ORVA_PAID_PLANS[key];
+    // Backward-compatible aliases
+    if (key === "advanced-automation" || key === "catalog-management") {
+        return ORVA_PAID_PLANS["orva-growth"];
+    }
+    return null;
 }
 
 export const ORVA_ADMIN_WHATSAPP = "919281307982";
