@@ -1373,40 +1373,68 @@ export function OrvaLiquidHome() {
                         ))}
                     </div>
 
-                    {/* Human-Assisted Dedicated Specialist Card */}
+                    {/* Human-Assisted Dedicated Specialist Options */}
                     <div className="mt-8 rounded-3xl border border-slate-200 bg-white p-6 shadow-md sm:p-8">
-                        <div className="grid items-center gap-6 lg:grid-cols-[1.4fr_0.85fr]">
-                            <div>
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-indigo-700">
-                                    <UserCheck className="h-3.5 w-3.5" />
-                                    Human-Assisted · Done-For-You
-                                </span>
-                                <h3 className="mt-3 font-display text-2xl font-bold text-slate-950 sm:text-3xl">
-                                    Want a Dedicated ORVA Specialist to Handle Everything for You?
-                                </h3>
-                                <p className="mt-2 text-sm leading-6 text-slate-600">
-                                    Perfect for busy owners who want zero daily effort: our human specialist uploads your products &amp; photos, creates and schedules your Reels &amp; posts, keeps your catalog updated, and supports you directly on WhatsApp — for <strong className="text-slate-950">₹14,999 for 3 months</strong> (add full <strong className="text-blue-700">ORVA Growth</strong> for just <strong className="text-slate-950">+₹2,000</strong>).
-                                </p>
+                        <div className="max-w-2xl">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-indigo-700">
+                                <UserCheck className="h-3.5 w-3.5" />
+                                Human-Assisted · Done-For-You Options
+                            </span>
+                            <h3 className="mt-3 font-display text-2xl font-bold text-slate-950 sm:text-3xl">
+                                Too busy to manage it yourself? Let an ORVA Specialist run it for you.
+                            </h3>
+                            <p className="mt-2 text-sm leading-6 text-slate-600">
+                                Get a dedicated ORVA human specialist to upload your photos &amp; sheets, design weekly Reels &amp; posts, keep your catalog updated, and support you directly on WhatsApp.
+                            </p>
+                        </div>
+
+                        <div className="mt-6 grid gap-4 md:grid-cols-2">
+                            <div className="flex flex-col justify-between rounded-2xl border border-indigo-200 bg-indigo-50/70 p-5">
+                                <div>
+                                    <span className="rounded-full bg-white px-2.5 py-1 text-[11px] font-extrabold text-indigo-700">
+                                        Growth + Human Specialist
+                                    </span>
+                                    <div className="mt-3 flex items-baseline gap-2">
+                                        <span className="text-3xl font-black text-slate-950">₹7,999</span>
+                                        <span className="text-xs font-bold text-indigo-700">/3 months</span>
+                                    </div>
+                                    <p className="mt-2 text-xs leading-5 text-slate-700">
+                                        Full <strong>ORVA Growth</strong> package + dedicated human specialist handling your product uploads, Reels, Carousels, weekly IG &amp; FB posting &amp; catalog updates.
+                                    </p>
+                                </div>
+                                <a
+                                    href={buildAdminWhatsAppPurchaseUrl("ORVA Growth + Human Specialist", "₹7,999 for 3 months")}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="orva-liquid-pill-btn mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-extrabold"
+                                >
+                                    <MessageCircle className="h-4 w-4" />
+                                    WhatsApp Admin — ₹7,999 / 3 mo
+                                </a>
                             </div>
-                            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-5">
-                                <div className="flex items-baseline gap-2">
-                                    <span className="text-3xl font-black text-slate-950">₹14,999</span>
-                                    <span className="text-xs font-bold text-indigo-700">/3 months</span>
+
+                            <div className="flex flex-col justify-between rounded-2xl border border-slate-900 bg-slate-950 p-5 text-white">
+                                <div>
+                                    <span className="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[11px] font-extrabold text-emerald-300">
+                                        Business Pro + Human Specialist
+                                    </span>
+                                    <div className="mt-3 flex items-baseline gap-2">
+                                        <span className="text-3xl font-black text-white">₹14,999</span>
+                                        <span className="text-xs font-bold text-sky-300">/3 months (all-in)</span>
+                                    </div>
+                                    <p className="mt-2 text-xs leading-5 text-slate-300">
+                                        Complete <strong className="text-white">ORVA Business Pro OS</strong> (GST &amp; margin billing, Tally/Excel sync, WhatsApp CRM + full IG/FB marketing) + dedicated human specialist handling everything for you.
+                                    </p>
                                 </div>
-                                <p className="mt-1 text-xs font-bold text-slate-700">
-                                    + ₹2,000 to include full ORVA Growth suite
-                                </p>
-                                <div className="mt-4">
-                                    <a
-                                        href={buildAdminWhatsAppPurchaseUrl("Human-Assisted Managed Plan", "₹14,999 for 3 months (+₹2,000 with ORVA Growth)")}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="orva-liquid-pill-btn inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-extrabold"
-                                    >
-                                        <MessageCircle className="h-4 w-4" />
-                                        WhatsApp Admin for Human-Assisted
-                                    </a>
-                                </div>
+                                <a
+                                    href={buildAdminWhatsAppPurchaseUrl("ORVA Business Pro + Human Specialist", "₹14,999 for 3 months")}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-500 py-3 text-sm font-extrabold text-white transition hover:bg-emerald-400"
+                                >
+                                    <MessageCircle className="h-4 w-4" />
+                                    WhatsApp Admin — ₹14,999 / 3 mo
+                                </a>
                             </div>
                         </div>
                     </div>

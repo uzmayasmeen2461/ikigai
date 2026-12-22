@@ -19,6 +19,16 @@ export const ORVA_PAID_PLANS = {
         description:
             "3 months of AI social marketing — AI Inventory, Reel/Carousel/Story Studios, 24/7 IG & FB Auto-Posting, AI Teammates Hub & mobile app.",
     },
+    "orva-growth-human": {
+        slug: "orva-growth-human",
+        name: "ORVA Growth + Human Specialist",
+        amountInr: 7999,
+        periodLabel: "/3 months",
+        durationDays: 90,
+        unlocksBusinessPro: false,
+        description:
+            "Full ORVA Growth suite PLUS a dedicated human specialist who uploads your photos, creates Reels/posts, maintains your catalog & schedules everything for 3 months.",
+    },
     "business-pro": {
         slug: "business-pro",
         name: "ORVA Business Pro",
@@ -28,6 +38,16 @@ export const ORVA_PAID_PLANS = {
         unlocksBusinessPro: true,
         description:
             "3 months of the complete showroom & service OS — GST + Margin Billing, Estimates/Quotes/Invoices, Tally/Excel AI Photo Auto-Map, WhatsApp CRM & full ORVA Growth.",
+    },
+    "business-pro-human": {
+        slug: "business-pro-human",
+        name: "ORVA Business Pro + Human Specialist",
+        amountInr: 14999,
+        periodLabel: "/3 months",
+        durationDays: 90,
+        unlocksBusinessPro: true,
+        description:
+            "Full ORVA Business Pro OS PLUS a dedicated ORVA human specialist managing your Excel/Tally uploads, photo mapping, weekly Reels/posts & customer follow-up setup for 3 months.",
     },
     "managed-ads": {
         slug: "managed-ads",
@@ -39,21 +59,12 @@ export const ORVA_PAID_PLANS = {
         description:
             "Done-for-you Instagram, Facebook, Click-to-WhatsApp & Google Ads management at a fraction of agency cost. Client pays ad budget directly to Meta/Google.",
     },
-    "human-assisted": {
-        slug: "human-assisted",
-        name: "Human-Assisted Managed Plan",
-        amountInr: 14999,
-        periodLabel: "/3 months (+₹2,000 with ORVA Growth)",
-        durationDays: 90,
-        unlocksBusinessPro: false,
-        description:
-            "A dedicated ORVA specialist handles your catalog uploads, photo editing, Reels/posts, publishing & customer updates for 3 months. Add full ORVA Growth suite for just +₹2,000.",
-    },
 };
 
 export function getOrvaPaidPlan(slug = "") {
     const key = String(slug || "").trim().toLowerCase();
     if (ORVA_PAID_PLANS[key]) return ORVA_PAID_PLANS[key];
+    if (key === "human-assisted") return ORVA_PAID_PLANS["business-pro-human"];
     if (key === "advanced-automation" || key === "catalog-management") {
         return ORVA_PAID_PLANS["orva-growth"];
     }
