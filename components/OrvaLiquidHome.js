@@ -15,6 +15,7 @@ import {
     Film,
     FileSpreadsheet,
     Megaphone,
+    MessageCircle,
     MessageSquareHeart,
     Play,
     Send,
@@ -25,7 +26,7 @@ import {
     Zap,
 } from "lucide-react";
 import { OrvaCosmicGlacierBackdrop } from "./OrvaCosmicGlacierBackdrop";
-import { RazorpayPlanCheckoutButton } from "./RazorpayPlanCheckoutButton";
+import { buildAdminWhatsAppPurchaseUrl } from "../app/lib/planCatalog";
 
 const rotatingOutcomes = [
     "customers",
@@ -285,28 +286,28 @@ const impactTabs = [
 const homePricingPlans = [
     {
         slug: "initial-setup",
-        name: "One-Time Setup",
+        name: "Registration & Setup",
         price: "₹1,999",
         period: "one-time",
-        badge: "Done-For-You Setup",
-        description: "Get your ORVA workspace, product catalog, and social pages configured cleanly from day one.",
+        badge: "One-Time Setup",
+        description: "One-time onboarding where our team sets up your workspace, catalog, and connected Instagram & Facebook pages.",
         features: [
-            "Complete ORVA workspace onboarding",
+            "Complete ORVA account & workspace registration",
             "Excel/CSV/Tally or photo + price catalog setup",
             "AI photo-to-product matching & cleanup",
-            "Instagram & Facebook Business connection",
+            "Instagram & Facebook Business page connection",
             "First week of ready-to-publish content prepared",
         ],
-        cta: "Pay ₹1,999 (UPI / Card)",
-        href: "/pricing",
+        cta: "WhatsApp Admin to Register",
+        href: buildAdminWhatsAppPurchaseUrl("One-Time Registration & Setup", "₹1,999 one-time"),
     },
     {
         slug: "orva-growth",
         name: "ORVA Growth",
-        price: "₹2,500",
-        period: "/month",
+        price: "₹3,999",
+        period: "/3 months",
         badge: "Most Popular",
-        description: "All-in-one AI marketing for shops, boutiques, salons, kitchens & growing brands.",
+        description: "Everything boutiques, salons, cloud kitchens & brands need for daily Instagram & Facebook growth (just ₹1,333/mo).",
         features: [
             "AI Inventory & Universal Product Catalog",
             "Reel Studio, Carousel Studio & Story Studio",
@@ -316,29 +317,29 @@ const homePricingPlans = [
             "AI Teammates: Magic Ads, Brain, DM & Review Replies",
             "iPhone & Android Mobile App included",
         ],
-        cta: "Pay ₹2,500/mo (UPI / Card)",
-        href: "/pricing",
+        cta: "WhatsApp Admin to Buy",
+        href: buildAdminWhatsAppPurchaseUrl("ORVA Growth", "₹3,999 for 3 months"),
     },
     {
         slug: "business-pro",
         name: "ORVA Business Pro",
-        price: "₹4,000",
-        period: "/month",
+        price: "₹5,999",
+        period: "/3 months",
         badge: "All-in-One OS",
         featured: true,
         description:
-            "Complete showroom & service OS — per-item margin + GST billing, Tally/Excel AI sync, WhatsApp CRM & full ORVA Growth included.",
+            "For showrooms, hardware shops, Umrah/travel agencies & service centers — full GST + Margin billing, CRM & all ORVA Growth tools (just ₹2,000/mo).",
         features: [
-            "Includes EVERYTHING in ORVA Growth (₹2,500 value)",
-            "Per-product Profit Margin % + split GST billing",
+            "Includes EVERYTHING in ORVA Growth (₹3,999 value)",
+            "Per-product Cost, Profit Margin % & Split GST Billing",
             "Estimates, Quotations, Proforma & Tax Invoices",
+            "Live Private Net Profit & Overdue Bills Dashboard",
             "Tally / Excel import + AI Vision bulk photo auto-map",
             "1-Click Publish items straight to IG & FB + Reels",
-            "Overdue payment & pickup WhatsApp alerts",
+            "Customer Order/Service Tracker & 1-Tap WhatsApp Alerts",
         ],
-        cta: "Pay ₹4,000/mo (UPI / Card)",
-        href: "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20I%20am%20interested%20in%20ORVA%20Business%20Pro%20(%E2%82%B94%2C000%2Fmo).",
-        external: true,
+        cta: "WhatsApp Admin to Buy",
+        href: buildAdminWhatsAppPurchaseUrl("ORVA Business Pro", "₹5,999 for 3 months"),
     },
 ];
 
@@ -1269,7 +1270,7 @@ export function OrvaLiquidHome() {
                             Simple, transparent plans for every stage.
                         </h2>
                         <p className="mt-3 text-base text-slate-700">
-                            Start with a strict <strong>3-day free trial (₹0)</strong>. Upgrade anytime with instant Razorpay UPI / Card checkout — flat, budget-friendly plans built for real businesses.
+                            Start with a strict <strong>3-day free trial (₹0)</strong>. Ready to activate? Tap any plan below to contact <strong>ORVA Admin on WhatsApp (+91 92813 07982)</strong> for instant activation.
                         </p>
                     </div>
 
@@ -1345,31 +1346,27 @@ export function OrvaLiquidHome() {
                                 </ul>
 
                                 <div className="mt-7 space-y-2.5">
-                                    <RazorpayPlanCheckoutButton
-                                        planSlug={plan.slug}
-                                        label={plan.cta}
-                                        className={`inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition ${
-                                            plan.featured
-                                                ? "bg-white text-slate-950 hover:bg-blue-50"
-                                                : "orva-liquid-pill-btn"
-                                        }`}
-                                    />
                                     <a
-                                        href={
-                                            plan.external
-                                                ? plan.href
-                                                : `https://wa.me/919281307982?text=${encodeURIComponent(`Hi ORVA Admin, I am interested in ${plan.name} (${plan.price} ${plan.period}).`)}`
-                                        }
+                                        href={plan.href}
                                         target="_blank"
                                         rel="noreferrer"
-                                        className={`block text-center text-xs font-semibold transition ${
+                                        className={`inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold transition ${
                                             plan.featured
-                                                ? "text-sky-300 hover:text-white"
-                                                : "text-slate-600 hover:text-blue-700"
+                                                ? "bg-emerald-500 text-white hover:bg-emerald-400"
+                                                : "orva-liquid-pill-btn"
                                         }`}
                                     >
-                                        Or talk to ORVA Admin on WhatsApp →
+                                        <MessageCircle className="h-4 w-4" />
+                                        {plan.cta}
+                                        <ArrowRight className="h-4 w-4" />
                                     </a>
+                                    <p
+                                        className={`text-center text-xs font-semibold ${
+                                            plan.featured ? "text-sky-300" : "text-slate-600"
+                                        }`}
+                                    >
+                                        WhatsApp / Call ORVA Admin: +91 92813 07982
+                                    </p>
                                 </div>
                             </article>
                         ))}
@@ -1396,16 +1393,20 @@ export function OrvaLiquidHome() {
                                     <span className="text-xs font-bold text-sky-200">/month + client ad budget</span>
                                 </div>
                                 <div className="mt-4 space-y-2">
-                                    <RazorpayPlanCheckoutButton
-                                        planSlug="managed-ads"
-                                        label="Add Managed Ads — ₹4,999/mo"
-                                        className="inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white py-3 text-sm font-extrabold text-slate-950 transition hover:bg-blue-50"
-                                    />
+                                    <a
+                                        href={buildAdminWhatsAppPurchaseUrl("Managed Ads Add-On", "₹4,999/month + client ad budget")}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-emerald-500 py-3 text-sm font-extrabold text-white transition hover:bg-emerald-400"
+                                    >
+                                        <MessageCircle className="h-4 w-4" />
+                                        WhatsApp Admin for Ads Add-On
+                                    </a>
                                     <Link
                                         href="/pricing"
                                         className="block text-center text-xs font-bold text-sky-200 hover:text-white"
                                     >
-                                        See full plan comparison →
+                                        See full Growth vs. Business Pro comparison →
                                     </Link>
                                 </div>
                             </div>

@@ -16,7 +16,7 @@ import {
 import { supabase } from "../app/lib/supabase";
 import { dashboardForRole, getUserRole } from "../app/lib/authRouting";
 import { BRAND } from "../config/branding";
-import { RazorpayPlanCheckoutButton } from "./RazorpayPlanCheckoutButton";
+import { buildAdminWhatsAppPurchaseUrl } from "../app/lib/planCatalog";
 
 const TrialStatusContext = createContext(null);
 
@@ -114,13 +114,13 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
 
                 <div className="mt-5 rounded-2xl border border-blue-200 bg-blue-50/75 p-4">
                     <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-blue-700">
-                        Option 1 · Instant Unlock via UPI / Card (Razorpay)
+                        Choose Your Plan &amp; Activate via ORVA Admin
                     </p>
                     <div className="mt-3 grid grid-cols-2 gap-2">
                         {[
-                            { slug: "initial-setup", name: "One-Time Setup", price: "₹1,999", sub: "One-time setup" },
-                            { slug: "orva-growth", name: "ORVA Growth", price: "₹2,500", sub: "Per month" },
-                            { slug: "business-pro", name: "Business Pro", price: "₹4,000", sub: "All-in-one / mo" },
+                            { slug: "initial-setup", name: "Registration / Setup", price: "₹1,999", sub: "One-time setup" },
+                            { slug: "orva-growth", name: "ORVA Growth", price: "₹3,999", sub: "For 3 months" },
+                            { slug: "business-pro", name: "Business Pro", price: "₹5,999", sub: "All-in-one · 3 mo" },
                             { slug: "managed-ads", name: "Managed Ads", price: "₹4,999", sub: "/mo + ad budget" },
                         ].map((opt) => (
                             <button
@@ -138,22 +138,41 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                                     <span>{opt.price}</span>
                                 </div>
                                 <div className={`mt-0.5 text-[10px] font-semibold ${selectedPlanSlug === opt.slug ? "text-blue-100" : "text-slate-500"}`}>
-                                    {opt.sub} · All-inclusive
+                                    {opt.sub}
                                 </div>
                             </button>
                         ))}
                     </div>
                     <div className="mt-3">
-                        <RazorpayPlanCheckoutButton
-                            planSlug={selectedPlanSlug}
-                            label="Pay & Unlock Account Instantly"
-                            onSuccess={() => onRefresh?.()}
-                        />
+                        <a
+                            href={buildAdminWhatsAppPurchaseUrl(
+                                selectedPlanSlug === "initial-setup"
+                                    ? "One-Time Registration & Setup"
+                                    : selectedPlanSlug === "business-pro"
+                                        ? "ORVA Business Pro"
+                                        : selectedPlanSlug === "managed-ads"
+                                            ? "Managed Ads Add-On"
+                                            : "ORVA Growth",
+                                selectedPlanSlug === "initial-setup"
+                                    ? "₹1,999 one-time"
+                                    : selectedPlanSlug === "business-pro"
+                                        ? "₹5,999 for 3 months"
+                                        : selectedPlanSlug === "managed-ads"
+                                            ? "₹4,999/month + ad budget"
+                                            : "₹3,999 for 3 months"
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="orva-liquid-pill-btn inline-flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold"
+                        >
+                            <MessageCircle className="h-4 w-4" />
+                            WhatsApp Admin to Activate Selected Plan
+                        </a>
                     </div>
                 </div>
 
                 <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-center">
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-emerald-700">Option 2 · ORVA Admin Mobile / WhatsApp</p>
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-emerald-700">ORVA Admin Mobile / WhatsApp</p>
                     <a
                         href={`tel:${telDigits}`}
                         className="mt-1 inline-block text-2xl font-black tracking-tight text-emerald-950 hover:underline sm:text-3xl"
