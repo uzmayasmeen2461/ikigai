@@ -8,6 +8,7 @@ import {
     Package,
     Phone,
     TrendingUp,
+    UserCheck,
     Wrench,
 } from "lucide-react";
 import { formatINR } from "../lib/pricing";
@@ -100,6 +101,26 @@ const plans = [
         ],
         cta: "WhatsApp Admin to Buy",
         featured: true,
+    },
+    {
+        slug: "human-assisted",
+        name: "Human-Assisted Plan",
+        price: 14999,
+        period: "/3 months",
+        badge: "Dedicated Specialist",
+        description:
+            "Too busy to manage it yourself? A dedicated ORVA specialist handles your uploads, Reels, posts & catalog updates for you. Add full ORVA Growth suite for just +₹2,000.",
+        icon: UserCheck,
+        features: [
+            "Dedicated ORVA human specialist for your business",
+            "We upload your product photos, videos & Excel sheets",
+            "We design & schedule your weekly IG & FB Reels, Carousels & Posts",
+            "Monthly catalog updates, price changes & cleanup done for you",
+            "Direct WhatsApp coordination & priority support",
+            "Add full ORVA Growth automation tools for just +₹2,000 (₹16,999 / 3 mo)",
+        ],
+        cta: "WhatsApp Admin for Managed Plan",
+        featured: false,
     },
 ];
 
@@ -261,7 +282,7 @@ export default function PricingPage() {
                     </p>
                 </div>
 
-                <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+                <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
                     {plans.map((plan) => (
                         <PlanCard key={plan.slug} plan={plan} />
                     ))}

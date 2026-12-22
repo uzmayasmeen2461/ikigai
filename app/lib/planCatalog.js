@@ -39,6 +39,16 @@ export const ORVA_PAID_PLANS = {
         description:
             "Done-for-you Instagram, Facebook, Click-to-WhatsApp & Google Ads management at a fraction of agency cost. Client pays ad budget directly to Meta/Google.",
     },
+    "human-assisted": {
+        slug: "human-assisted",
+        name: "Human-Assisted Managed Plan",
+        amountInr: 14999,
+        periodLabel: "/3 months (+₹2,000 with ORVA Growth)",
+        durationDays: 90,
+        unlocksBusinessPro: false,
+        description:
+            "A dedicated ORVA specialist handles your catalog uploads, photo editing, Reels/posts, publishing & customer updates for 3 months. Add full ORVA Growth suite for just +₹2,000.",
+    },
 };
 
 export function getOrvaPaidPlan(slug = "") {

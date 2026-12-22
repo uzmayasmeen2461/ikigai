@@ -121,6 +121,7 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                             { slug: "initial-setup", name: "Registration / Setup", price: "₹1,999", sub: "One-time setup" },
                             { slug: "orva-growth", name: "ORVA Growth", price: "₹3,999", sub: "For 3 months" },
                             { slug: "business-pro", name: "Business Pro", price: "₹5,999", sub: "All-in-one · 3 mo" },
+                            { slug: "human-assisted", name: "Human-Assisted", price: "₹14,999", sub: "3 mo (+₹2k Growth)" },
                             { slug: "managed-ads", name: "Managed Ads", price: "₹4,999", sub: "/mo + ad budget" },
                         ].map((opt) => (
                             <button
@@ -150,16 +151,20 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                                     ? "One-Time Registration & Setup"
                                     : selectedPlanSlug === "business-pro"
                                         ? "ORVA Business Pro"
-                                        : selectedPlanSlug === "managed-ads"
-                                            ? "Managed Ads Add-On"
-                                            : "ORVA Growth",
+                                        : selectedPlanSlug === "human-assisted"
+                                            ? "Human-Assisted Managed Plan"
+                                            : selectedPlanSlug === "managed-ads"
+                                                ? "Managed Ads Add-On"
+                                                : "ORVA Growth",
                                 selectedPlanSlug === "initial-setup"
                                     ? "₹1,999 one-time"
                                     : selectedPlanSlug === "business-pro"
                                         ? "₹5,999 for 3 months"
-                                        : selectedPlanSlug === "managed-ads"
-                                            ? "₹4,999/month + ad budget"
-                                            : "₹3,999 for 3 months"
+                                        : selectedPlanSlug === "human-assisted"
+                                            ? "₹14,999 for 3 months (+₹2,000 with ORVA Growth)"
+                                            : selectedPlanSlug === "managed-ads"
+                                                ? "₹4,999/month + ad budget"
+                                                : "₹3,999 for 3 months"
                             )}
                             target="_blank"
                             rel="noopener noreferrer"
