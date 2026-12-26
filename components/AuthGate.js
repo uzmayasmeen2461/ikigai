@@ -84,7 +84,7 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
     const contactPhone = trialInfo?.adminContact?.phone || "+91 92813 07982";
     const telDigits = contactPhone.replace(/[^\d+]/g, "") || "+919281307982";
     const whatsappUrl = trialInfo?.adminContact?.whatsappUrl
-        || "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20my%203-day%20free%20trial%20has%20ended.%20Please%20share%20payment%20details%20to%20activate%20my%20account.";
+        || "https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20my%207-day%20free%20trial%20has%20ended.%20Please%20share%20payment%20details%20to%20activate%20my%20account.";
     const registeredLabel = formatTrialIst(trialInfo?.registeredAt);
     const endedLabel = formatTrialIst(trialInfo?.trialEndsAt);
 
@@ -102,13 +102,13 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
 
                 <div className="mt-5 text-center">
                     <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--warn)]">
-                        Strict 3-Day Free Trial Ended
+                        7-Day Free Trial Ended
                     </p>
                     <h1 className="mt-2.5 text-2xl font-bold tracking-[-0.03em] text-[var(--ink)] sm:text-3xl">
                         Contact ORVA Admin to continue
                     </h1>
                     <p className="mx-auto mt-3 max-w-md text-sm leading-6 text-[var(--mid)]">
-                        Your 3-day free trial from registration has ended. Please contact the ORVA Admin on the official mobile number below to complete payment and activate your account immediately.
+                        Your 7-day free trial from registration has ended. Please contact the ORVA Admin on the official mobile number below to complete payment and activate your account immediately.
                     </p>
                 </div>
 
@@ -204,7 +204,7 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
                     ) : null}
                     {endedLabel ? (
                         <div className="mt-2 flex items-center justify-between gap-2">
-                            <span className="text-[var(--mid)]">3-Day Trial Ended</span>
+                            <span className="text-[var(--mid)]">7-Day Trial Ended</span>
                             <span className="font-semibold text-[var(--danger)]">{endedLabel}</span>
                         </div>
                     ) : null}
@@ -235,7 +235,7 @@ function TrialExpiredWindow({ trialInfo, email, onRefresh, onLogout, checking })
 
                 <div className="mt-3 text-center">
                     <a
-                        href={`mailto:${contactEmail}?subject=${encodeURIComponent("Activate my ORVA Business Account")}&body=${encodeURIComponent(`Hi ORVA Admin,\n\nMy 3-day free trial ended for ${email || "my account"}. Please share payment instructions to activate my account.\n`)}`}
+                        href={`mailto:${contactEmail}?subject=${encodeURIComponent("Activate my ORVA Business Account")}&body=${encodeURIComponent(`Hi ORVA Admin,\n\nMy 7-day free trial ended for ${email || "my account"}. Please share payment instructions to activate my account.\n`)}`}
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--accent)] hover:underline"
                     >
                         <Mail className="h-3.5 w-3.5" />
@@ -444,7 +444,7 @@ export function AuthGate({ allowedRoles, requireBusinessPro = false, children })
         };
     }, [allowedRoleKey, pathname, router]);
 
-    // Live watcher: monitor the strict 3-day window from registration every minute and lock immediately on expiry.
+    // Live watcher: monitor the 7-day window from registration every minute and lock immediately on expiry.
     useEffect(() => {
         if (status !== "ready" || !trialInfo?.isTrial || trialInfo?.isPaid || !trialInfo?.trialEndsAt) return undefined;
         const endMs = new Date(trialInfo.trialEndsAt).getTime();

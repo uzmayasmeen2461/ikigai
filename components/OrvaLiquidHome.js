@@ -362,8 +362,8 @@ const faqs = [
         a: "Hardware showrooms, boutiques, travel & Umrah agencies, jewelry & cosmetics stores, cloud kitchens, repair centers, salons, and local product sellers. Business Pro adapts seamlessly to both physical products and service packages.",
     },
     {
-        q: "How does the 3-day free trial work?",
-        a: "Register on orva.digital to unlock a strict 3-day free trial with full studio access. After 3 days, you can activate a plan directly with our team on WhatsApp (+91 92813 07982).",
+        q: "How does the 7-day free trial work?",
+        a: "Register on orva.digital to unlock a 7-day free trial with full studio access. After 7 days, you can activate a plan directly with our team on WhatsApp (+91 92813 07982).",
     },
 ];
 
@@ -529,7 +529,7 @@ export function OrvaLiquidHome() {
                             type="submit"
                             className="orva-liquid-pill-btn inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full px-6 text-sm font-bold"
                         >
-                            Start 3-Day Free Trial
+                            Start 7-Day Free Trial
                             <ArrowRight className="h-4 w-4" />
                         </button>
                     </form>
@@ -550,7 +550,7 @@ export function OrvaLiquidHome() {
                             Watch ORVA in Action
                         </a>
                         <span className="hidden sm:inline">•</span>
-                        <span>Strict 3-day free trial · No credit card needed</span>
+                        <span>7-day free trial · No credit card needed</span>
                     </div>
                 </div>
 
@@ -1018,7 +1018,7 @@ export function OrvaLiquidHome() {
                             href="/auth"
                             className="orva-liquid-pill-btn inline-flex items-center gap-2 rounded-full px-5 py-3 text-sm font-bold"
                         >
-                            Try It Free (3 Days)
+                            Try It Free (7 Days)
                             <ArrowRight className="h-4 w-4" />
                         </Link>
                     </div>
@@ -1271,7 +1271,7 @@ export function OrvaLiquidHome() {
                             Simple, transparent plans for every stage.
                         </h2>
                         <p className="mt-3 text-base text-slate-700">
-                            Start with a strict <strong>3-day free trial (₹0)</strong>. Ready to activate? Tap any plan below to contact <strong>ORVA Admin on WhatsApp (+91 92813 07982)</strong> for instant activation.
+                            Start with a <strong>7-day free trial (₹0)</strong>. Ready to activate? Tap any plan below to contact <strong>ORVA Admin on WhatsApp (+91 92813 07982)</strong> for instant activation.
                         </p>
                     </div>
 

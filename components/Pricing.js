@@ -3,12 +3,12 @@ export function Pricing() {
         {
             name: "Free Trial",
             price: "₹0",
-            subtitle: "3 days to try ORVA",
+            subtitle: "7 days to try ORVA",
             features: [
                 "Inventory upload",
                 "Product previews",
                 "Basic captions",
-                "Contact Admin (+91 92813 07982) after 3 days",
+                "Contact Admin (+91 92813 07982) after 7 days",
             ],
         },
         {
@@ -112,7 +112,7 @@ export function Pricing() {
 
             {/* TRUST LINE */}
             <p className="text-center text-sm text-gray-500 mt-10">
-                Strict 3-day free trial • Contact ORVA Admin (+91 92813 07982) to activate • Advanced automation from ₹15,000/3 months
+                7-day free trial • Contact ORVA Admin (+91 92813 07982) to activate • ORVA Growth from ₹3,999/3 months
             </p>
         </section>
     );

@@ -99,7 +99,7 @@ const roleActions = {
         },
         {
             label: "Client Trials",
-            hint: "3-day access control",
+            hint: "7-day access control",
             href: "/admin/trials",
             icon: ShieldCheck,
             tone: "from-emerald-600 to-teal-500",

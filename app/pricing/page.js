@@ -25,19 +25,19 @@ const plans = [
         slug: "free-trial",
         name: "Free Trial",
         price: 0,
-        period: "3 days",
+        period: "7 days",
         badge: "Start Free",
         description:
-            "Test ORVA with your real products, studios, and AI teammates for a strict 3-day window from registration.",
+            "Test ORVA with your real products, studios, and AI teammates for a full 7-day window from registration.",
         icon: Package,
         features: [
-            "3-day full access from registration",
+            "7-day full access from registration",
             "Upload product photos or Excel/CSV",
             "Try Reel, Carousel & Story Studios",
             "Test AI Teammates (Magic Ads & Replies)",
             "No payment required to start",
         ],
-        cta: "Start 3-Day Free Trial",
+        cta: "Start 7-Day Free Trial",
         featured: false,
     },
     {
@@ -279,7 +279,7 @@ export default function PricingPage() {
                         One affordable platform instead of 4 expensive tools.
                     </h1>
                     <p className="mt-4 max-w-2xl text-base leading-7 text-slate-300">
-                        Start with a strict 3-day free trial. Ready to purchase or upgrade? Contact ORVA Admin directly on WhatsApp at{" "}
+                        Start with a 7-day free trial. Ready to purchase or upgrade? Contact ORVA Admin directly on WhatsApp at{" "}
                         <a href="tel:+919281307982" className="font-bold text-emerald-300 underline">
                             +91 92813 07982
                         </a>{" "}

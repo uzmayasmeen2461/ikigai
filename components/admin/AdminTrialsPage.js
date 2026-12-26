@@ -89,7 +89,7 @@ export function AdminTrialsPage() {
         const paid = clients.filter((c) => c.isPaid && c.accessGranted).length;
         return [
             { label: "Total Businesses", value: clients.length, icon: UsersRound, accent: "bg-slate-900" },
-            { label: "In 3-Day Trial", value: activeTrials, icon: Clock3, accent: "bg-blue-500" },
+            { label: "In 7-Day Trial", value: activeTrials, icon: Clock3, accent: "bg-blue-500" },
             { label: "Trial Expired", value: expired, icon: LockKeyhole, accent: "bg-amber-500" },
             { label: "Paid & Active", value: paid, icon: ShieldCheck, accent: "bg-emerald-500" },
         ];
@@ -113,7 +113,7 @@ export function AdminTrialsPage() {
                 role="admin"
                 eyebrow="Access & Billing"
                 title="Client Trials & Activations"
-                description="Track every business owner's 3-day free trial and unlock full access as soon as payment is received."
+                description="Track every business owner's 7-day free trial and unlock full access as soon as payment is received."
             >
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
 
@@ -128,7 +128,7 @@ export function AdminTrialsPage() {
                         <SectionHeading
                             icon={ShieldCheck}
                             title="Business Owner Access Control"
-                            description="First-time business owners receive 3 days of free access. After 3 days they are prompted to contact you for payment."
+                            description="First-time business owners receive 7 days of free access. After 7 days they are prompted to contact you for payment."
                             className="mb-0"
                         />
                         <button type="button" onClick={load} className="btn-secondary rounded-full">
@@ -160,7 +160,7 @@ export function AdminTrialsPage() {
                         <EmptyState
                             icon={UsersRound}
                             title="No matching business accounts"
-                            description="New business owners who sign up will appear here with their 3-day trial status."
+                            description="New business owners who sign up will appear here with their 7-day trial status."
                         />
                     ) : (
                         <div className="grid gap-4">

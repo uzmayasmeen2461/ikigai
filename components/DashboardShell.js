@@ -330,10 +330,10 @@ export function DashboardShell({
                                 </span>
                                 <div className="min-w-0 text-xs sm:text-sm">
                                     <p className="truncate font-bold text-[var(--ink)]">
-                                        3-Day Free Trial · {trialInfo.daysRemaining}d {trialInfo.hoursRemaining || 0}h left
+                                        7-Day Free Trial · {trialInfo.daysRemaining}d {trialInfo.hoursRemaining || 0}h left
                                     </p>
                                     <p className="hidden text-[var(--mid)] sm:block">
-                                        Strict 3-day access from registration. Contact ORVA Admin at {trialInfo?.adminContact?.phone || "+91 92813 07982"} to activate.
+                                        7-day free access from registration. Contact ORVA Admin at {trialInfo?.adminContact?.phone || "+91 92813 07982"} to activate.
                                     </p>
                                 </div>
                             </div>

@@ -1,7 +1,7 @@
 import { createSupabaseServiceRole, hasSupabaseServiceRoleKey } from "./supabaseServer";
 import { istTodayISO, toISTISOString } from "./istDate";
 
-export const FREE_TRIAL_DAYS = 3;
+export const FREE_TRIAL_DAYS = 7;
 const FREE_TRIAL_MS = FREE_TRIAL_DAYS * 24 * 60 * 60 * 1000;
 
 export const packageSeeds = [
@@ -10,13 +10,13 @@ export const packageSeeds = [
         slug: "free-trial",
         price_amount: 0,
         billing_cycle: "one_time",
-        description: "3 days of full ORVA access to test product uploads, AI inventory, and social publishing.",
+        description: "7 days of full ORVA access to test product uploads, AI inventory, and social publishing.",
         features: [
-            "3-day free trial",
+            "7-day free trial",
             "Mobile photo upload + AI inventory",
             "Reel, Carousel & Story Studios",
             "Preview Studio",
-            "Contact admin after 3 days to activate",
+            "Contact admin after 7 days to activate",
         ],
     },
     {
@@ -206,7 +206,7 @@ export async function evaluateClientAccess(
     }
 
     // 2. Check existing free-trial subscription (never auto-renew an expired trial).
-    // Always anchor strictly on the user's registration timestamp so every trial is strictly 3 days from registration.
+    // Always anchor strictly on the user's registration timestamp so every trial is strictly 7 days from registration.
     let registrationDate = userCreatedAt ? new Date(userCreatedAt) : null;
     if (!registrationDate || !Number.isFinite(registrationDate.getTime())) {
         const authUser = await supabase.auth.admin?.getUserById(clientId).catch(() => null);
@@ -231,12 +231,12 @@ export async function evaluateClientAccess(
                 hoursRemaining: 0,
                 registeredAt: registeredAtIso,
                 trialEndsAt: new Date(anchorMs + FREE_TRIAL_MS).toISOString(),
-                planName: "ORVA 3-Day Free Trial",
+                planName: "ORVA 7-Day Free Trial",
                 subscription: existingTrial,
             };
         }
 
-        // Strict 3-day (72-hour) window from the day/time the user registered.
+        // Strict 7-day window from the day/time the user registered.
         // Only allow a longer window if an admin explicitly modified/extended the trial row after creation.
         const createdRowMs = new Date(existingTrial.created_at || anchorMs).getTime();
         const updatedRowMs = existingTrial.updated_at ? new Date(existingTrial.updated_at).getTime() : createdRowMs;
@@ -267,7 +267,7 @@ export async function evaluateClientAccess(
                 hoursRemaining: 0,
                 registeredAt: registeredAtIso,
                 trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-                planName: "ORVA 3-Day Free Trial",
+                planName: "ORVA 7-Day Free Trial",
                 subscription: { ...existingTrial, status: "expired" },
             };
         }
@@ -282,7 +282,7 @@ export async function evaluateClientAccess(
             hoursRemaining,
             registeredAt: registeredAtIso,
             trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-            planName: "ORVA 3-Day Free Trial",
+            planName: "ORVA 7-Day Free Trial",
             subscription: existingTrial,
         };
     }
@@ -303,7 +303,7 @@ export async function evaluateClientAccess(
         };
     }
 
-    // 4. First-time business owner joiner: provision a strict one-time 3-day free trial from registration.
+    // 4. First-time business owner joiner: provision a strict one-time 7-day free trial from registration.
     const anchorDate = registrationDate && Number.isFinite(registrationDate.getTime())
         ? registrationDate
         : new Date();
@@ -323,7 +323,7 @@ export async function evaluateClientAccess(
             hoursRemaining,
             registeredAt: registeredAtIso,
             trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-            planName: "ORVA 3-Day Free Trial",
+            planName: "ORVA 7-Day Free Trial",
             subscription: null,
         };
     }
@@ -370,7 +370,7 @@ export async function evaluateClientAccess(
         hoursRemaining: alreadyExpired ? 0 : hoursRemaining,
         registeredAt: registeredAtIso,
         trialEndsAt: new Date(trialEndsAtMs).toISOString(),
-        planName: "ORVA 3-Day Free Trial",
+        planName: "ORVA 7-Day Free Trial",
         subscription: data || null,
     };
 }
@@ -409,7 +409,7 @@ export async function requireActiveSubscription(userId) {
             ok: false,
             status: 402,
             trialExpired: access.trialExpired,
-            error: "Your 3-day ORVA free trial has ended. Please contact the ORVA Admin to complete payment and activate your account.",
+            error: "Your 7-day ORVA free trial has ended. Please contact the ORVA Admin to complete payment and activate your account.",
         };
     }
 

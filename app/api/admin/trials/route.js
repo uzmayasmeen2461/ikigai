@@ -57,7 +57,7 @@ export async function GET(request) {
                         daysRemaining: 0,
                         hoursRemaining: 0,
                         trialEndsAt: null,
-                        planName: "ORVA 3-Day Free Trial",
+                        planName: "ORVA 7-Day Free Trial",
                     };
                 }
                 return {
@@ -125,7 +125,7 @@ export async function POST(request) {
     }
 
     if (action === "extend_trial") {
-        const extraDays = Math.max(1, Math.min(30, Number(body.extraDays || 3)));
+        const extraDays = Math.max(1, Math.min(30, Number(body.extraDays || 7)));
         const newEndDate = toISTISOString(new Date(Date.now() + extraDays * 24 * 60 * 60 * 1000)).slice(0, 10);
 
         await supabase
