@@ -66,42 +66,17 @@
   color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --ink: #f5f8fd;
-    --ink2: #0d1522;
-    --ink3: #d7e1ec;
-    --mid: #9fb0c3;
-    --muted: #788a9e;
-    --border: #253447;
-    --surface: #152132;
-    --white: #101a28;
-    --page: #080f1a;
-    --accent: #6e9bff;
-    --accent-light: #162749;
-    --accent-mid: #4e7ef0;
-    --accent-soft: #223863;
-    --glass: rgba(11, 18, 30, 0.82);
-    --liquid-glass: rgba(16, 26, 42, 0.76);
-    --liquid-border: rgba(148, 179, 224, 0.18);
-    --liquid-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-    color-scheme: dark;
-  }
-}
-
-* {
-  box-sizing: border-box;
-}
-
 html {
   font-family: "Inter", system-ui, sans-serif;
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 body {
   background: var(--page);
   color: var(--ink);
   font-family: "Inter", system-ui, sans-serif;
+  overflow-x: clip;
 }
 
 :root[data-theme="dark"] .bg-white {
@@ -1449,8 +1424,11 @@ body:hover .orva-cursor-glow {
   .btn-dark,
   .btn-success,
   .btn-danger {
-    min-height: 46px;
-    width: 100%;
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 36px;
   }
 
   .dashboard-filter-tabs {

@@ -369,12 +369,24 @@ export function seoPromptGuidelines({ channel = "instagram", format = "post", bu
     ].filter(Boolean).join("\n");
 }
 
+const PLACEHOLDER_BUSINESS_NAMES = new Set([
+    "xyz", "abc", "test", "testing", "demo", "sample", "none", "na", "n/a",
+    "asdf", "qwerty", "shop", "store", "my shop", "my store", "business", "temp", "dummy",
+]);
+
+function sanitizeSeoBusinessName(raw = "") {
+    const cleaned = cleanLine(raw);
+    if (!cleaned || cleaned.length < 3) return "";
+    if (PLACEHOLDER_BUSINESS_NAMES.has(cleaned.toLowerCase())) return "";
+    return cleaned;
+}
+
 /**
  * Best-effort lookup of the client's business name for automatic Brand SEO.
- * Never throws; returns "" if unavailable.
+ * Ignores placeholder test names (like "xyz", "test", "demo") so live posts stay professional.
  */
 export async function loadBusinessSeoName(supabase, userId, connection = null) {
-    const fromConn = cleanLine(connection?.external_account_name || connection?.account_name || "");
+    const fromConn = sanitizeSeoBusinessName(connection?.external_account_name || connection?.account_name || "");
     if (!supabase || !userId) return fromConn;
 
     try {
@@ -385,7 +397,7 @@ export async function loadBusinessSeoName(supabase, userId, connection = null) {
             .order("updated_at", { ascending: false })
             .limit(1)
             .maybeSingle();
-        const appName = cleanLine(data?.business_name || "");
+        const appName = sanitizeSeoBusinessName(data?.business_name || "");
         if (appName) return appName;
     } catch {}
 

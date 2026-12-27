@@ -256,35 +256,35 @@ export function AddInventoryChoice() {
             <DashboardShell
                 role="client"
                 eyebrow="Add Products"
-                title="Snap, crop & upload from your phone"
-                description="Take a photo with your camera or pick from your gallery, crop in seconds, add the price, and upload directly to your AI Inventory."
+                title="Add Products"
+                description="Snap or pick product photos from your phone, crop in seconds, set the price, and save straight to AI Inventory."
             >
-                <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
+                <FeedbackMessage type={message.type} className="mb-4">{message.text}</FeedbackMessage>
 
-                {/* Top 3 Quick Action Buttons */}
-                <section className="dashboard-panel relative mb-6 overflow-hidden p-5 sm:p-6">
+                {/* Top Quick Action Buttons */}
+                <section className="dashboard-panel relative mb-4 overflow-hidden p-3.5 sm:mb-6 sm:p-6">
                     <div
                         aria-hidden="true"
                         className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-blue-500/10 blur-3xl"
                     />
-                    <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="relative flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                         <div>
-                            <h2 className="text-xl font-bold tracking-[-0.02em] text-[var(--ink)] sm:text-2xl">
-                                What would you like to do right now?
+                            <h2 className="text-base font-extrabold tracking-[-0.02em] text-[var(--ink)] sm:text-2xl">
+                                Quick Actions
                             </h2>
                         </div>
-                        <div className="flex flex-wrap gap-2.5">
-                            <Link href="/dashboard/upload-inventory/photos" className="btn-liquid">
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
+                            <Link href="/dashboard/upload-inventory/photos" className="btn-liquid col-span-2 justify-center py-2.5 text-xs sm:col-span-1 sm:text-sm">
                                 <Camera className="h-4 w-4" />
                                 Upload Photos
                                 <ArrowRight className="h-4 w-4" />
                             </Link>
-                            <Link href="/dashboard/products" className="btn-secondary rounded-full">
-                                <Package className="h-4 w-4" />
+                            <Link href="/dashboard/products" className="btn-secondary justify-center rounded-full px-3 py-2 text-xs sm:px-4 sm:text-sm">
+                                <Package className="h-3.5 w-3.5 shrink-0" />
                                 AI Inventory
                             </Link>
-                            <Link href="/dashboard/connections" className="btn-secondary rounded-full">
-                                <Send className="h-4 w-4" />
+                            <Link href="/dashboard/connections" className="btn-secondary justify-center rounded-full px-3 py-2 text-xs sm:px-4 sm:text-sm">
+                                <Send className="h-3.5 w-3.5 shrink-0" />
                                 Connect IG &amp; FB
                             </Link>
                         </div>

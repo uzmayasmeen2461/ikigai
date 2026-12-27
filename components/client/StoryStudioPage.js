@@ -556,17 +556,17 @@ export function StoryStudioPage() {
             <DashboardShell
                 role="client"
                 eyebrow="Story Studio"
-                title="Create Stories with Music"
+                title="Story Studio"
                 description="Turn any product or photo into a vibrant 9:16 Story with background music and publish straight to Instagram & Facebook Stories."
             >
-                <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
+                <FeedbackMessage type={message.type} className="mb-4">{message.text}</FeedbackMessage>
 
                 {/* 3-Step Visual Stepper */}
-                <div className="mb-6 grid grid-cols-3 gap-2 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-2 shadow-sm backdrop-blur-xl sm:gap-3">
+                <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-1.5 shadow-sm backdrop-blur-xl sm:mb-6 sm:gap-3 sm:p-2">
                     {[
-                        { num: 1, label: "Pick Product" },
-                        { num: 2, label: "Design & Music" },
-                        { num: 3, label: "Publish Story" },
+                        { num: 1, shortLabel: "Pick", label: "Pick Product" },
+                        { num: 2, shortLabel: "Design", label: "Design & Music" },
+                        { num: 3, shortLabel: "Publish", label: "Publish Story" },
                     ].map((item) => {
                         const active = step === item.num;
                         const completed = step > item.num;
@@ -579,7 +579,7 @@ export function StoryStudioPage() {
                                     if (item.num === 2 && sourceMediaUrl) setStep(2);
                                     if (item.num === 3 && renderedStoryUrl) setStep(3);
                                 }}
-                                className={`flex cursor-pointer items-center justify-center gap-2 rounded-xl px-2 py-3 text-xs font-bold transition sm:text-sm ${
+                                className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-1.5 py-2 text-[11px] font-bold transition sm:gap-2 sm:px-2 sm:py-3 sm:text-sm ${
                                     active
                                         ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25"
                                         : completed
@@ -587,10 +587,11 @@ export function StoryStudioPage() {
                                             : "text-[var(--mid)] hover:bg-[var(--surface)]"
                                 }`}
                             >
-                                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-black ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
-                                    {completed ? <Check className="h-3.5 w-3.5" /> : item.num}
+                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black sm:h-6 sm:w-6 sm:text-xs ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
+                                    {completed ? <Check className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> : item.num}
                                 </span>
-                                <span className="truncate">{item.label}</span>
+                                <span className="whitespace-nowrap sm:hidden">{item.shortLabel}</span>
+                                <span className="hidden truncate sm:inline">{item.label}</span>
                             </button>
                         );
                     })}
@@ -868,19 +869,21 @@ export function StoryStudioPage() {
                             ) : null}
 
                             {/* Sticky Bottom Action Bar on Mobile */}
-                            <div className="sticky bottom-[5.25rem] z-20 flex items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-2.5 shadow-xl backdrop-blur-xl sm:static sm:border-0 sm:border-t sm:border-[var(--border)] sm:bg-transparent sm:p-0 sm:pt-4 sm:shadow-none">
-                                <button type="button" disabled={rendering} onClick={() => setStep(1)} className="btn-secondary btn-sm rounded-full px-4">
-                                    <ArrowLeft className="h-4 w-4" />
+                            <div className="sticky bottom-[4.75rem] z-20 flex items-center gap-2 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-2 shadow-xl backdrop-blur-xl sm:static sm:justify-between sm:border-0 sm:border-t sm:border-[var(--border)] sm:bg-transparent sm:p-0 sm:pt-4 sm:shadow-none">
+                                <button type="button" disabled={rendering} onClick={() => setStep(1)} className="btn-secondary btn-sm w-auto shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs sm:px-4 sm:text-sm">
+                                    <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                                     Back
                                 </button>
-                                <button type="button" disabled={rendering} onClick={goToStep3} className="btn-liquid flex-1 sm:flex-none">
-                                    {rendering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                                    {rendering
-                                        ? `Rendering ${renderProgress}%`
-                                        : musicUrl && mediaKind === "image"
-                                            ? "Generate & Publish ♪"
-                                            : "Next: Publish"}
-                                    <ArrowRight className="h-4 w-4" />
+                                <button type="button" disabled={rendering} onClick={goToStep3} className="btn-liquid min-w-0 flex-1 justify-center whitespace-nowrap px-4 py-2.5 text-xs sm:flex-none sm:px-5 sm:py-3 sm:text-sm">
+                                    {rendering ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Sparkles className="h-4 w-4 shrink-0" />}
+                                    <span className="truncate">
+                                        {rendering
+                                            ? `Rendering ${renderProgress}%`
+                                            : musicUrl && mediaKind === "image"
+                                                ? "Generate & Publish ♪"
+                                                : "Next: Publish"}
+                                    </span>
+                                    <ArrowRight className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                                 </button>
                             </div>
                         </section>

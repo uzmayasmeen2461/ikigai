@@ -20,21 +20,40 @@ import { buildAdminWhatsAppPurchaseUrl } from "../app/lib/planCatalog";
 
 const TrialStatusContext = createContext(null);
 
+// Module-level session cache so switching dashboard tabs is 0ms instant (no 10s re-check spinner)
+const AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
+let cachedWorkspaceAccess = null;
+
+function clearWorkspaceAccessCache() {
+    cachedWorkspaceAccess = null;
+}
+
+function getFreshCachedAccess(allowedRoleKey, requireBusinessPro) {
+    if (!cachedWorkspaceAccess) return null;
+    if (Date.now() - cachedWorkspaceAccess.ts > AUTH_CACHE_TTL_MS) return null;
+    const allowedList = allowedRoleKey.split("|");
+    if (!allowedList.includes(cachedWorkspaceAccess.role)) return null;
+    if (requireBusinessPro && cachedWorkspaceAccess.role !== "admin" && !cachedWorkspaceAccess.trialInfo?.businessProEnabled) {
+        return null;
+    }
+    return cachedWorkspaceAccess;
+}
+
 export function useTrialStatus() {
     return useContext(TrialStatusContext);
 }
 
 function AuthLoading() {
     return (
-        <main className="gradient-page flex min-h-screen items-center justify-center px-6">
-            <div className="dashboard-panel w-full max-w-md p-8 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-light)] text-[var(--accent)]">
-                    <Loader2 className="h-7 w-7 animate-spin" />
+        <main className="gradient-page flex min-h-screen items-center justify-center px-5">
+            <div className="dashboard-panel w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                    <Loader2 className="h-6 w-6 animate-spin" />
                 </div>
-                <h1 className="mt-5 text-2xl font-bold tracking-[-0.03em] text-[var(--ink)]">
+                <h1 className="mt-4 text-lg font-bold tracking-[-0.02em] text-slate-900 sm:text-xl">
                     Checking your workspace access
                 </h1>
-                <p className="mt-2 text-sm leading-6 text-[var(--mid)]">
+                <p className="mt-1.5 text-xs leading-5 text-slate-600 sm:text-sm">
                     ORVA is confirming your account, role, and access window.
                 </p>
             </div>
@@ -44,18 +63,18 @@ function AuthLoading() {
 
 function AuthError({ onRetry }) {
     return (
-        <main className="gradient-page flex min-h-screen items-center justify-center px-6">
-            <div className="dashboard-panel w-full max-w-md p-8 text-center">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--danger-bg)] text-[var(--danger)]">
-                    <ShieldCheck className="h-7 w-7" />
+        <main className="gradient-page flex min-h-screen items-center justify-center px-5">
+            <div className="dashboard-panel w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-xl">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+                    <ShieldCheck className="h-6 w-6" />
                 </div>
-                <h1 className="mt-5 text-2xl font-bold tracking-[-0.03em] text-[var(--ink)]">
+                <h1 className="mt-4 text-lg font-bold tracking-[-0.02em] text-slate-900 sm:text-xl">
                     Could not check access
                 </h1>
-                <p className="mt-2 text-sm leading-6 text-[var(--mid)]">
+                <p className="mt-1.5 text-xs leading-5 text-slate-600 sm:text-sm">
                     We could not reach the workspace service. Please retry in a moment.
                 </p>
-                <button type="button" onClick={onRetry} className="btn-liquid mt-6">
+                <button type="button" onClick={onRetry} className="btn-liquid mt-5">
                     Retry
                 </button>
             </div>
@@ -342,11 +361,12 @@ function BusinessProLockedWindow({ email, onRefresh, checking, onBack }) {
 export function AuthGate({ allowedRoles, requireBusinessPro = false, children }) {
     const router = useRouter();
     const pathname = usePathname();
-    const [status, setStatus] = useState("checking");
-    const [trialInfo, setTrialInfo] = useState(null);
-    const [userEmail, setUserEmail] = useState("");
-    const [rechecking, setRechecking] = useState(false);
     const allowedRoleKey = (Array.isArray(allowedRoles) ? allowedRoles : [allowedRoles]).join("|");
+    const initialCache = getFreshCachedAccess(allowedRoleKey, requireBusinessPro);
+    const [status, setStatus] = useState(initialCache ? initialCache.status : "checking");
+    const [trialInfo, setTrialInfo] = useState(initialCache ? initialCache.trialInfo : null);
+    const [userEmail, setUserEmail] = useState(initialCache ? initialCache.email : "");
+    const [rechecking, setRechecking] = useState(false);
 
     const checkTrialAccess = async () => {
         const { data: sessionData } = await supabase.auth.getSession();
@@ -364,9 +384,20 @@ export function AuthGate({ allowedRoles, requireBusinessPro = false, children })
     useEffect(() => {
         let isMounted = true;
 
-        const checkAccess = async () => {
+        const checkAccess = async (forceRefresh = false) => {
             const allowedRoleList = allowedRoleKey.split("|");
-            setStatus("checking");
+
+            if (!forceRefresh) {
+                const fresh = getFreshCachedAccess(allowedRoleKey, requireBusinessPro);
+                if (fresh) {
+                    setUserEmail(fresh.email || "");
+                    setTrialInfo(fresh.trialInfo || null);
+                    setStatus(fresh.status);
+                    return;
+                }
+            }
+
+            setStatus((prev) => (prev === "ready" ? "ready" : "checking"));
 
             try {
                 const {
@@ -376,50 +407,62 @@ export function AuthGate({ allowedRoles, requireBusinessPro = false, children })
                 if (!isMounted) return;
 
                 if (!user) {
+                    clearWorkspaceAccessCache();
                     router.replace("/auth");
                     return;
                 }
 
-                setUserEmail(user.email || "");
+                const email = user.email || "";
+                setUserEmail(email);
                 const role = await getUserRole(user.id);
 
                 if (!isMounted) return;
 
                 if (!allowedRoleList.includes(role)) {
+                    clearWorkspaceAccessCache();
                     router.replace(dashboardForRole(role));
                     return;
                 }
 
+                let nextTrialInfo = null;
+                let nextStatus = "ready";
+
                 if (role === "client") {
                     const trial = await checkTrialAccess().catch(() => null);
                     if (!isMounted) return;
+                    nextTrialInfo = trial;
                     setTrialInfo(trial);
                     if (trial && trial.trialExpired && !trial.accessGranted) {
-                        setStatus("trial_expired");
-                        return;
-                    }
-                    if (requireBusinessPro && !trial?.businessProEnabled) {
-                        setStatus("business_pro_locked");
-                        return;
+                        nextStatus = "trial_expired";
+                    } else if (requireBusinessPro && !trial?.businessProEnabled) {
+                        nextStatus = "business_pro_locked";
                     }
                 } else if (role === "admin") {
-                    setTrialInfo({
+                    nextTrialInfo = {
                         accessGranted: true,
                         isPaid: true,
                         isTrial: false,
                         trialExpired: false,
                         businessProEnabled: true,
                         role: "admin",
-                    });
+                    };
+                    setTrialInfo(nextTrialInfo);
                 } else {
                     setTrialInfo(null);
                     if (requireBusinessPro) {
-                        setStatus("business_pro_locked");
-                        return;
+                        nextStatus = "business_pro_locked";
                     }
                 }
 
-                setStatus("ready");
+                cachedWorkspaceAccess = {
+                    userId: user.id,
+                    email,
+                    role,
+                    trialInfo: nextTrialInfo,
+                    status: nextStatus,
+                    ts: Date.now(),
+                };
+                setStatus(nextStatus);
             } catch (error) {
                 if (!isMounted) return;
                 console.warn("Could not check workspace access.", error?.message || error);
@@ -427,22 +470,24 @@ export function AuthGate({ allowedRoles, requireBusinessPro = false, children })
             }
         };
 
-        checkAccess();
+        checkAccess(false);
 
-        const { data: listener } = supabase.auth.onAuthStateChange((_, session) => {
-            if (!session?.user) {
+        const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+            if (!session?.user || event === "SIGNED_OUT") {
+                clearWorkspaceAccessCache();
                 router.replace("/auth");
                 return;
             }
-
-            checkAccess();
+            if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+                checkAccess(true);
+            }
         });
 
         return () => {
             isMounted = false;
             listener.subscription.unsubscribe();
         };
-    }, [allowedRoleKey, pathname, router]);
+    }, [allowedRoleKey, requireBusinessPro, router]);
 
     // Live watcher: monitor the 7-day window from registration every minute and lock immediately on expiry.
     useEffect(() => {
@@ -485,6 +530,7 @@ export function AuthGate({ allowedRoles, requireBusinessPro = false, children })
     };
 
     const handleLogout = async () => {
+        clearWorkspaceAccessCache();
         await supabase.auth.signOut();
         router.replace("/auth");
     };

@@ -767,11 +767,11 @@ export function CarouselStudioPage() {
                 <FeedbackMessage type={message.type} className="mb-3 sm:mb-5">{message.text}</FeedbackMessage>
 
                 {/* Compact 3-Step Pill Bar */}
-                <div className="mb-3.5 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-1.5 shadow-sm backdrop-blur-xl sm:mb-6 sm:gap-3 sm:p-2">
+                <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-1.5 shadow-sm backdrop-blur-xl sm:mb-6 sm:gap-3 sm:p-2">
                     {[
-                        { num: 1, label: "Pick Photos" },
-                        { num: 2, label: "Style & Music" },
-                        { num: 3, label: "Publish" },
+                        { num: 1, shortLabel: "Pick", label: "Pick Photos" },
+                        { num: 2, shortLabel: "Style", label: "Style & Music" },
+                        { num: 3, shortLabel: "Publish", label: "Publish" },
                     ].map((item) => {
                         const active = step === item.num;
                         const completed = step > item.num;
@@ -784,7 +784,7 @@ export function CarouselStudioPage() {
                                     if (item.num === 2 && slides.length >= 2) goToStep2();
                                     if (item.num === 3 && slides.length >= 2) goToStep3();
                                 }}
-                                className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-bold transition sm:gap-2 sm:py-3 sm:text-sm ${
+                                className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl px-1.5 py-2 text-[11px] font-bold transition sm:gap-2 sm:px-2 sm:py-3 sm:text-sm ${
                                     active
                                         ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25"
                                         : completed
@@ -792,10 +792,11 @@ export function CarouselStudioPage() {
                                             : "text-[var(--mid)] hover:bg-[var(--surface)]"
                                 }`}
                             >
-                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black sm:h-6 sm:w-6 sm:text-xs ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
+                                <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[10px] font-black sm:h-6 sm:w-6 sm:text-xs ${active ? "bg-white/20 text-white" : completed ? "bg-[var(--success)] text-white" : "bg-[var(--surface)] text-[var(--ink)]"}`}>
                                     {completed ? <Check className="h-3 w-3" /> : item.num}
                                 </span>
-                                <span className="truncate">{item.label}</span>
+                                <span className="whitespace-nowrap sm:hidden">{item.shortLabel}</span>
+                                <span className="hidden truncate sm:inline">{item.label}</span>
                             </button>
                         );
                     })}
@@ -1271,21 +1272,23 @@ export function CarouselStudioPage() {
                             </div>
 
                             {/* Sticky Bottom Action Bar on Mobile */}
-                            <div className="sticky bottom-[5.25rem] z-20 flex items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-2.5 shadow-xl backdrop-blur-xl sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none">
-                                <button type="button" onClick={() => setStep(1)} className="btn-secondary btn-sm rounded-full px-4">
-                                    <ArrowLeft className="h-4 w-4" />
+                            <div className="sticky bottom-[4.75rem] z-20 flex items-center gap-2 rounded-2xl border border-blue-200 bg-[color:var(--white)]/95 p-2 shadow-xl backdrop-blur-xl sm:static sm:justify-between sm:border-0 sm:bg-transparent sm:p-0 sm:pt-2 sm:shadow-none">
+                                <button type="button" onClick={() => setStep(1)} className="btn-secondary btn-sm w-auto shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs sm:px-4 sm:text-sm">
+                                    <ArrowLeft className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                                     Back
                                 </button>
-                                <button type="button" disabled={preparing} onClick={goToStep3} className="btn-liquid flex-1 sm:flex-none">
-                                    {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Layers className="h-4 w-4" />}
-                                    {preparing
-                                        ? musicUrl
-                                            ? `Mixing Music ${renderProgress}%`
-                                            : "Preparing..."
-                                        : musicUrl
-                                            ? "Next: Preview & Publish ♪"
-                                            : "Next: Publish"}
-                                    <ArrowRight className="h-4 w-4" />
+                                <button type="button" disabled={preparing} onClick={goToStep3} className="btn-liquid min-w-0 flex-1 justify-center whitespace-nowrap px-4 py-2.5 text-xs sm:flex-none sm:px-5 sm:py-3 sm:text-sm">
+                                    {preparing ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Layers className="h-4 w-4 shrink-0" />}
+                                    <span className="truncate">
+                                        {preparing
+                                            ? musicUrl
+                                                ? `Mixing Music ${renderProgress}%`
+                                                : "Preparing..."
+                                            : musicUrl
+                                                ? "Next: Publish ♪"
+                                                : "Next: Publish"}
+                                    </span>
+                                    <ArrowRight className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                                 </button>
                             </div>
                         </section>

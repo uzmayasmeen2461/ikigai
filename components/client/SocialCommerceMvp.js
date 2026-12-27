@@ -795,23 +795,26 @@ export function ProductsPage() {
         <AuthGate allowedRoles="client">
             <DashboardShell role="client" eyebrow="Catalog" title="Products" description="Keep your master inventory accurate. ORVA tracks the channel updates for you.">
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
-                <section className="dashboard-panel overflow-visible md:overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] p-5">
-                        <div><h2 className="text-xl font-bold">Product list</h2><p className="mt-1 text-sm text-[var(--mid)]">Update details once. ORVA adds the required channel work to your queue.</p></div>
-                        <div className="flex flex-wrap gap-2">
-                            <button type="button" className="btn-secondary" disabled={!products.length || !onboarding.active || requestingWhatsApp || whatsappRequested} onClick={requestWhatsAppCatalog}>
-                                {requestingWhatsApp ? <Loader2 className="h-4 w-4 animate-spin" /> : <ChannelLogo channel="whatsapp" />}
-                                {whatsappRequested ? "WhatsApp Catalog Requested" : selectedProductIds.length ? "Request WhatsApp for Selected" : "Request WhatsApp Catalog"}
+                <section className="dashboard-panel overflow-hidden">
+                    <div className="flex flex-col gap-3 border-b border-[var(--border)] p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:p-5">
+                        <div className="min-w-0">
+                            <h2 className="text-base font-extrabold sm:text-xl">Product list</h2>
+                            <p className="mt-0.5 text-xs text-[var(--mid)] sm:text-sm">Update details once. ORVA keeps your social channels ready.</p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                            <button type="button" className="btn-secondary min-w-0 justify-center px-2.5 py-2 text-[11px] sm:px-4 sm:text-xs" disabled={!products.length || !onboarding.active || requestingWhatsApp || whatsappRequested} onClick={requestWhatsAppCatalog}>
+                                {requestingWhatsApp ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <ChannelLogo channel="whatsapp" />}
+                                <span className="truncate">{whatsappRequested ? "WA Requested" : selectedProductIds.length ? "WA Selected" : "WhatsApp Catalog"}</span>
                             </button>
-                            <Link href="/dashboard/products/new" className="btn-primary"><Plus className="h-4 w-4" />Add product</Link>
+                            <Link href="/dashboard/products/new" className="btn-primary min-w-0 justify-center px-3 py-2 text-[11px] sm:px-4 sm:text-xs"><Plus className="h-3.5 w-3.5 shrink-0" />Add product</Link>
                         </div>
                     </div>
                     {loading ? <div className="p-6"><Loader2 className="h-5 w-5 animate-spin" /></div> : error ? <ErrorState title="Could not load products" message={error} onRetry={load} className="m-5" /> : !products.length ? (
                         <EmptyState title="No products yet" description="Upload a CSV or add your first product." action={<Link href="/dashboard/upload-inventory" className="btn-primary mt-6 inline-flex">Upload inventory</Link>} className="m-5" />
                     ) : (
-                        <div className="overflow-x-auto">
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-5 py-3">
-                                <label className="flex items-center gap-3 text-sm font-semibold text-[var(--ink)]">
+                        <div>
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 sm:px-5 sm:py-3">
+                                <label className="flex items-center gap-2.5 text-xs font-bold text-[var(--ink)] sm:text-sm">
                                     <input
                                         type="checkbox"
                                         checked={allProductsSelected}
@@ -820,28 +823,28 @@ export function ProductsPage() {
                                     />
                                     Select all
                                 </label>
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <span className="text-sm font-semibold text-[var(--mid)]">{selectedProductIds.length} selected</span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-semibold text-[var(--mid)] sm:text-sm">{selectedProductIds.length} selected</span>
                                     {selectedProductIds.length ? (
                                         <button
                                             type="button"
-                                            className={`btn-secondary px-3 py-2 ${bulkDeleteConfirm ? "border-red-200 bg-red-50 text-red-700" : ""}`}
+                                            className={`btn-secondary px-2.5 py-1.5 text-xs ${bulkDeleteConfirm ? "border-red-200 bg-red-50 text-red-700" : ""}`}
                                             disabled={bulkDeleting}
                                             onClick={deleteSelectedProducts}
                                         >
-                                            {bulkDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                                            {bulkDeleteConfirm ? "Confirm Delete Selected" : "Delete Selected"}
+                                            {bulkDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                                            {bulkDeleteConfirm ? "Confirm Delete" : "Delete"}
                                         </button>
                                     ) : null}
                                 </div>
                             </div>
-                            <div className="grid gap-3 p-3 md:hidden">
+                            <div className="grid gap-2.5 p-2.5 md:hidden">
                                 {products.map((product) => {
                                     const selected = selectedProductIds.includes(product.id);
                                     return (
-                                        <article key={product.id} className="rounded-2xl border border-[var(--border)] bg-white p-3 shadow-sm">
-                                            <div className="flex items-start gap-3">
-                                                <label className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)]" aria-label={`Select ${productName(product)}`}>
+                                        <article key={product.id} className="w-full min-w-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-3 shadow-sm">
+                                            <div className="flex min-w-0 items-start gap-2.5">
+                                                <label className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)]" aria-label={`Select ${productName(product)}`}>
                                                     <input
                                                         type="checkbox"
                                                         checked={selected}
@@ -849,64 +852,67 @@ export function ProductsPage() {
                                                         className="h-4 w-4 rounded border-[var(--border)]"
                                                     />
                                                 </label>
-                                                <ProductThumb product={product} />
+                                                <div className="shrink-0">
+                                                    <ProductThumb product={product} />
+                                                </div>
                                                 <div className="min-w-0 flex-1">
-                                                    <h3 className="truncate text-base font-black text-[var(--ink)]">{productName(product)}</h3>
-                                                    <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold text-[var(--mid)]">
-                                                        <span className="rounded-lg bg-[var(--surface)] px-2.5 py-1">{formatINR(product.price || 0)}</span>
-                                                        <span className="rounded-lg bg-[var(--surface)] px-2.5 py-1">Stock {productStock(product)}</span>
-                                                        {productCode(product) ? <span className="rounded-lg bg-[var(--surface)] px-2.5 py-1">{productCode(product)}</span> : null}
+                                                    <h3 className="line-clamp-2 text-[13px] font-extrabold leading-snug text-[var(--ink)]">{productName(product)}</h3>
+                                                    <div className="mt-1.5 flex flex-wrap gap-1 text-[11px] font-bold text-[var(--mid)]">
+                                                        <span className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[var(--ink)]">{formatINR(product.price || 0)}</span>
+                                                        <span className="rounded-md bg-[var(--surface)] px-2 py-0.5">Qty {productStock(product)}</span>
+                                                        {productCode(product) ? <span className="max-w-[115px] truncate rounded-md bg-[var(--surface)] px-2 py-0.5">{productCode(product)}</span> : null}
                                                     </div>
-                                                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                                                        <span className={`dashboard-badge ${statusBadge(product.status)}`}>{prettyStatus(product.status)}</span>
-                                                        {product.category ? <span className="dashboard-badge badge-blue">{product.category}</span> : null}
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                                                        <span className={`dashboard-badge text-[10px] ${statusBadge(product.status)}`}>{prettyStatus(product.status)}</span>
+                                                        {product.category ? <span className="dashboard-badge badge-blue max-w-[140px] truncate text-[10px]">{product.category}</span> : null}
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <div className="mt-4 grid w-full grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-2">
+                                            <div className="mt-3 grid w-full grid-cols-2 gap-1.5">
                                                 <button
                                                     type="button"
-                                                    className="btn-primary h-10 w-full min-w-0 justify-center gap-1.5 px-2 text-xs leading-none"
+                                                    className="btn-primary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none"
                                                     title="Publish to Instagram"
                                                     aria-label={`Publish ${productName(product)} to Instagram`}
                                                     disabled={!onboarding.active}
                                                     onClick={() => openPublisher(product, "instagram")}
                                                 >
                                                     <ChannelLogo channel="instagram" />
-                                                    Instagram
+                                                    <span className="truncate">Instagram</span>
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    className="btn-primary h-10 w-full min-w-0 justify-center gap-1.5 px-2 text-xs leading-none"
+                                                    className="btn-primary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none"
                                                     title="Publish to Facebook Page"
                                                     aria-label={`Publish ${productName(product)} to Facebook Page`}
                                                     disabled={!onboarding.active}
                                                     onClick={() => openPublisher(product, "facebook")}
                                                 >
                                                     <ChannelLogo channel="facebook" />
-                                                    Facebook
+                                                    <span className="truncate">Facebook</span>
                                                 </button>
-                                                <Link href={`/dashboard/products/${product.id}`} className="btn-secondary h-10 w-full min-w-0 justify-center gap-1.5 px-2 text-xs leading-none" title="Edit product">
-                                                    <Pencil className="h-3 w-3" />
-                                                    Edit
+                                                <Link href={`/dashboard/products/${product.id}`} className="btn-secondary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none" title="Edit product">
+                                                    <Pencil className="h-3 w-3 shrink-0" />
+                                                    <span className="truncate">Edit</span>
                                                 </Link>
                                                 <button
                                                     type="button"
-                                                    className={`btn-secondary h-10 w-full min-w-0 justify-center gap-1.5 px-2 text-xs leading-none ${pendingDeleteId === product.id ? "border-red-200 bg-red-50 text-red-700" : ""}`}
+                                                    className={`btn-secondary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none ${pendingDeleteId === product.id ? "border-red-200 bg-red-50 text-red-700" : ""}`}
                                                     title="Delete product"
                                                     disabled={workingId === product.id}
                                                     onClick={() => deleteProduct(product)}
                                                 >
-                                                    <Trash2 className="h-3 w-3" />
-                                                    {pendingDeleteId === product.id ? "Confirm" : "Delete"}
+                                                    <Trash2 className="h-3 w-3 shrink-0" />
+                                                    <span className="truncate">{pendingDeleteId === product.id ? "Confirm" : "Delete"}</span>
                                                 </button>
                                             </div>
                                         </article>
                                     );
                                 })}
                             </div>
-                            <table className="data-table hidden min-w-[1160px] md:table">
+                            <div className="hidden overflow-x-auto md:block">
+                            <table className="data-table min-w-[1160px]">
                                 <thead><tr><th>Select</th><th>Image</th><th>Name</th><th>SKU</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
                                 <tbody>{products.map((product) => (
                                     <tr key={product.id}>
@@ -935,63 +941,79 @@ export function ProductsPage() {
                                     </tr>
                                 ))}</tbody>
                             </table>
+                            </div>
                         </div>
                     )}
                 </section>
-                {facebookProduct ? <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[rgba(7,18,35,0.64)] p-3 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="facebook-export-title">
-                    <section className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-2xl sm:max-h-[calc(100dvh-2rem)]">
-                        <div className="shrink-0 border-b border-[var(--border)] p-4 sm:p-6">
-                        <div className="flex items-start justify-between gap-4">
-                            <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--accent)]">{publishDetails.eyebrow}</p><h2 id="facebook-export-title" className="mt-2 text-2xl font-bold">{publishDetails.title}</h2><p className="mt-2 text-sm font-semibold text-[var(--mid)]">Publishing to: {publishDestinationName}</p></div>
-                            <button type="button" className="rounded-lg p-2 text-[var(--mid)] transition hover:bg-[var(--surface)]" aria-label="Close Facebook export preview" onClick={() => setFacebookProduct(null)}><X className="h-5 w-5" /></button>
-                        </div>
-                        </div>
-                        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-                        <div className="grid gap-5 sm:grid-cols-[150px_1fr]">
-                            <div className="space-y-3">
-                                {facebookProduct.cleaned_image_url || facebookProduct.image_url ? <div className="h-32 rounded-xl border border-[var(--border)] bg-cover bg-center sm:aspect-square sm:h-auto" style={{ backgroundImage: `url(${facebookProduct.cleaned_image_url || facebookProduct.image_url})` }} /> : <div className="flex h-32 items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] sm:aspect-square sm:h-auto"><ImageIcon className="h-8 w-8 text-[var(--muted)]" /></div>}
+                {facebookProduct ? <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[rgba(7,18,35,0.68)] p-2 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="facebook-export-title">
+                    <section className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-white shadow-2xl">
+                        <div className="shrink-0 border-b border-[var(--border)] px-4 py-3 sm:p-5">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent)] sm:text-xs">{publishDetails.eyebrow}</p>
+                                <h2 id="facebook-export-title" className="mt-0.5 text-base font-extrabold text-[var(--ink)] sm:mt-1 sm:text-xl">{publishDetails.title}</h2>
+                                <p className="mt-0.5 truncate text-xs font-medium text-[var(--mid)]">To: {publishDestinationName}</p>
                             </div>
-                            <div>
-                                <h3 className="text-lg font-bold">{productName(facebookProduct)}</h3>
-                                <div className="mt-3 flex flex-wrap gap-2 text-sm"><span className="dashboard-badge badge-blue">{formatINR(facebookProduct.price || 0)}</span><span className={`dashboard-badge ${statusBadge(facebookProduct.status)}`}>{formatInventoryStatus(facebookProduct.status)}</span></div>
-                                <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">Review copy</p>
-                                        <div className="flex flex-wrap gap-2">
-                                            <button type="button" className="btn-secondary px-3 py-2 text-xs" disabled={writingAI} onClick={writeWithAi}>
-                                                {writingAI ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                                                {writingAI ? "Writing..." : "Write with AI"}
-                                            </button>
-                                            <button type="button" className="btn-secondary px-3 py-2 text-xs" disabled={savingCaption} onClick={saveCurrentCaption}>
-                                                {savingCaption ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                                                {savingCaption ? "Saving..." : "Save Caption"}
-                                            </button>
-                                            <button type="button" className="btn-secondary px-3 py-2 text-xs" onClick={() => setEditingCopy((current) => !current)}>
-                                                <Pencil className="h-3.5 w-3.5" />
-                                                {editingCopy ? "Preview" : "Edit"}
-                                            </button>
-                                        </div>
-                                    </div>
-                                    {editingCopy ? (
-                                        <textarea
-                                            className="form-field max-h-[34dvh] min-h-36 bg-white text-sm leading-6"
-                                            value={editedCopy}
-                                            onChange={(event) => setEditedCopy(event.target.value)}
-                                            placeholder="Write the caption or catalog text..."
-                                        />
-                                    ) : (
-                                        <p className="max-h-[34dvh] overflow-y-auto whitespace-pre-line text-sm leading-6 text-[var(--mid)]">{editedCopy || publishDetails.copy}</p>
-                                    )}
+                            <button type="button" className="shrink-0 rounded-lg p-1.5 text-[var(--mid)] transition hover:bg-[var(--surface)]" aria-label="Close export preview" onClick={() => setFacebookProduct(null)}><X className="h-5 w-5" /></button>
+                        </div>
+                        </div>
+                        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:p-5">
+                        <div className="flex items-center gap-3 sm:items-start sm:gap-4">
+                            {facebookProduct.cleaned_image_url || facebookProduct.image_url ? (
+                                <div className="h-16 w-16 shrink-0 rounded-xl border border-[var(--border)] bg-cover bg-center sm:h-24 sm:w-24" style={{ backgroundImage: `url(${facebookProduct.cleaned_image_url || facebookProduct.image_url})` }} />
+                            ) : (
+                                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] sm:h-24 sm:w-24"><ImageIcon className="h-6 w-6 text-[var(--muted)]" /></div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                                <h3 className="line-clamp-2 text-sm font-extrabold leading-snug text-[var(--ink)] sm:text-base">{productName(facebookProduct)}</h3>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                    <span className="dashboard-badge badge-blue text-[11px]">{formatINR(facebookProduct.price || 0)}</span>
+                                    <span className={`dashboard-badge text-[11px] ${statusBadge(facebookProduct.status)}`}>{formatInventoryStatus(facebookProduct.status)}</span>
                                 </div>
                             </div>
                         </div>
-                        <p className="mt-4 text-xs leading-5 text-[var(--muted)]">{publishDetails.note}</p>
+
+                        <div className="mt-3.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                            <div className="mb-2.5 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-[var(--muted)]">Caption &amp; Hashtags</p>
+                                <div className="grid grid-cols-3 gap-1.5 sm:flex">
+                                    <button type="button" className="btn-secondary h-8 min-h-0 min-w-0 justify-center gap-1 px-2 py-1 text-[11px] font-bold" disabled={writingAI} onClick={writeWithAi}>
+                                        {writingAI ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <Sparkles className="h-3 w-3 shrink-0" />}
+                                        <span className="truncate">{writingAI ? "Writing..." : "AI Write"}</span>
+                                    </button>
+                                    <button type="button" className="btn-secondary h-8 min-h-0 min-w-0 justify-center gap-1 px-2 py-1 text-[11px] font-bold" disabled={savingCaption} onClick={saveCurrentCaption}>
+                                        {savingCaption ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <CheckCircle2 className="h-3 w-3 shrink-0" />}
+                                        <span className="truncate">{savingCaption ? "Saving..." : "Save"}</span>
+                                    </button>
+                                    <button type="button" className="btn-secondary h-8 min-h-0 min-w-0 justify-center gap-1 px-2 py-1 text-[11px] font-bold" onClick={() => setEditingCopy((current) => !current)}>
+                                        <Pencil className="h-3 w-3 shrink-0" />
+                                        <span className="truncate">{editingCopy ? "Preview" : "Edit"}</span>
+                                    </button>
+                                </div>
+                            </div>
+                            {editingCopy ? (
+                                <textarea
+                                    className="form-field min-h-[170px] max-h-[42dvh] bg-white text-[13px] leading-relaxed"
+                                    value={editedCopy}
+                                    onChange={(event) => setEditedCopy(event.target.value)}
+                                    placeholder="Write the caption or catalog text..."
+                                />
+                            ) : (
+                                <p className="min-h-[120px] max-h-[42dvh] overflow-y-auto whitespace-pre-line rounded-lg bg-white/80 p-2.5 text-[13px] leading-relaxed text-[var(--ink3)]">{editedCopy || publishDetails.copy}</p>
+                            )}
                         </div>
-                        <div className="shrink-0 border-t border-[var(--border)] bg-white p-3 sm:p-4">
-                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-                            <button type="button" className="btn-secondary" onClick={copyFacebookCaption}><Copy className="h-4 w-4" />{publishDetails.copyLabel}</button>
-                            <button type="button" className="btn-secondary" onClick={() => setFacebookProduct(null)}>Cancel</button>
-                            <button type="button" className="btn-primary" disabled={publishing} onClick={publishFacebookProduct}>{publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{publishing ? "Publishing..." : publishDetails.actionLabel}</button>
+                        <p className="mt-2.5 text-[11px] leading-4 text-[var(--muted)]">{publishDetails.note}</p>
+                        </div>
+                        <div className="shrink-0 border-t border-[var(--border)] bg-white px-4 py-3 sm:px-5">
+                        <div className="flex flex-col gap-2 sm:flex-row-reverse sm:items-center sm:justify-start">
+                            <button type="button" className="btn-primary h-11 w-full justify-center text-xs font-extrabold sm:w-auto sm:px-5 sm:text-sm" disabled={publishing} onClick={publishFacebookProduct}>
+                                {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                                {publishing ? "Publishing..." : publishDetails.actionLabel}
+                            </button>
+                            <div className="grid grid-cols-2 gap-2 sm:flex">
+                                <button type="button" className="btn-secondary h-9 min-h-0 justify-center px-3 text-xs font-bold" onClick={copyFacebookCaption}><Copy className="h-3.5 w-3.5" />Copy</button>
+                                <button type="button" className="btn-secondary h-9 min-h-0 justify-center px-3 text-xs font-bold" onClick={() => setFacebookProduct(null)}>Cancel</button>
+                            </div>
                         </div>
                         </div>
                     </section>
