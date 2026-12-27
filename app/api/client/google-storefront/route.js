@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServiceRole, getAuthenticatedUser, hasSupabaseServiceRoleKey } from "../../../lib/supabaseServer";
-import { normalizeStorefrontProfile, slugifyShopName } from "../../../lib/googleStorefront";
+import { checkShopSlugAvailability, normalizeStorefrontProfile, slugifyShopName } from "../../../lib/googleStorefront";
 
 export const runtime = "nodejs";
 
@@ -11,6 +11,15 @@ export async function GET(request) {
     }
     if (!hasSupabaseServiceRoleKey()) {
         return NextResponse.json({ error: "Server configuration missing." }, { status: 503 });
+    }
+
+    // Live availability check mode: GET /api/client/google-storefront?checkSlug=my-shop&city=Hyderabad
+    const { searchParams } = new URL(request.url);
+    const checkSlug = searchParams.get("checkSlug");
+    if (checkSlug !== null) {
+        const cityHint = searchParams.get("city") || "";
+        const availability = await checkShopSlugAvailability(checkSlug, user.id, cityHint);
+        return NextResponse.json(availability);
     }
 
     const supabase = createSupabaseServiceRole();
@@ -29,7 +38,11 @@ export async function GET(request) {
                 .or(`user_id.eq.${user.id},client_id.eq.${user.id}`),
         ]);
 
-    const profile = normalizeStorefrontProfile(userRow || { id: user.id, email: user.email }, freshAuth?.user || user, connections || []);
+    const profile = normalizeStorefrontProfile(
+        userRow || { id: user.id, email: user.email },
+        freshAuth?.user || user,
+        connections || []
+    );
     return NextResponse.json({
         storefront: profile,
         productCount: Number(productCount || 0),
@@ -62,32 +75,46 @@ export async function POST(request) {
     const prevStore = existingMeta.google_storefront || {};
 
     const shopName = String(body.shopName ?? prevStore.shopName ?? userRow?.name ?? "").trim().slice(0, 120);
+    const contactName = String(body.contactName ?? prevStore.contactName ?? userRow?.name ?? "").trim().slice(0, 100);
     const category = String(body.category ?? prevStore.category ?? "Local Retail & Services").trim().slice(0, 80);
     const city = String(body.city ?? prevStore.city ?? "India").trim().slice(0, 80);
     const area = String(body.area ?? prevStore.area ?? "").trim().slice(0, 80);
     const address = String(body.address ?? prevStore.address ?? "").trim().slice(0, 220);
     const tagline = String(body.tagline ?? prevStore.tagline ?? "").trim().slice(0, 220);
+    const phone = String(body.phone ?? prevStore.phone ?? "").trim().slice(0, 32);
     const whatsapp = String(body.whatsapp ?? prevStore.whatsapp ?? "").trim().slice(0, 32);
     const googleMapsUrl = String(body.googleMapsUrl ?? prevStore.googleMapsUrl ?? "").trim().slice(0, 300);
     const enabled = body.enabled !== undefined ? Boolean(body.enabled) : prevStore.enabled !== false;
 
     const rawSlugInput = String(body.slug ?? "").trim();
-    const shortId = String(user.id).slice(0, 6).toLowerCase();
-    const slug = rawSlugInput
+    const desiredSlug = rawSlugInput
         ? slugifyShopName(rawSlugInput)
-        : slugifyShopName(`${shopName}${city ? `-${city}` : ""}`) || `shop-${shortId}`;
+        : slugifyShopName(`${shopName}${city && city.toLowerCase() !== "india" ? `-${city}` : ""}`);
+
+    const check = await checkShopSlugAvailability(desiredSlug, user.id, city);
+    if (!check.available) {
+        return NextResponse.json(
+            {
+                error: check.reason,
+                suggestions: check.suggestions,
+            },
+            { status: 409 }
+        );
+    }
 
     const googleStorefront = {
         ...prevStore,
         shopName,
+        contactName,
         category,
         city,
         area,
         address,
         tagline,
+        phone,
         whatsapp,
         googleMapsUrl,
-        slug,
+        slug: check.slug,
         enabled,
         updatedAt: new Date().toISOString(),
     };
@@ -104,7 +131,11 @@ export async function POST(request) {
         return NextResponse.json({ error: updateErr.message || "Could not save Google Storefront settings." }, { status: 500 });
     }
 
-    const profile = normalizeStorefrontProfile(userRow || { id: user.id, email: user.email }, updated?.user || freshAuth?.user, connections || []);
+    const profile = normalizeStorefrontProfile(
+        userRow || { id: user.id, email: user.email },
+        updated?.user || freshAuth?.user,
+        connections || []
+    );
     return NextResponse.json({
         ok: true,
         storefront: profile,

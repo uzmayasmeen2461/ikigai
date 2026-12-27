@@ -65,7 +65,7 @@ export default async function PublicStorefrontPage({ params }) {
                 description: store.tagline,
                 url: store.url,
                 image: products.find((p) => p.imageUrl)?.imageUrl || `${SITE_BASE_URL}/icons/orva-meta-app-icon-1024.png`,
-                telephone: store.whatsapp || undefined,
+                telephone: store.phone || store.whatsapp || undefined,
                 address: {
                     "@type": "PostalAddress",
                     streetAddress: store.address || store.area || undefined,
@@ -129,6 +129,13 @@ export default async function PublicStorefrontPage({ params }) {
                             {store.address ? (
                                 <p className="mt-2 text-sm text-sky-200/90">📍 {store.address}</p>
                             ) : null}
+                            {store.contactName || store.phone ? (
+                                <p className="mt-1.5 text-sm text-slate-200/90">
+                                    {store.contactName ? `Contact: ${store.contactName}` : ""}
+                                    {store.contactName && store.phone ? " · " : ""}
+                                    {store.phone ? `📞 ${store.phone}` : ""}
+                                </p>
+                            ) : null}
                         </div>
 
                         <div className="flex flex-wrap gap-3">
@@ -140,6 +147,14 @@ export default async function PublicStorefrontPage({ params }) {
                                     className="inline-flex items-center gap-2 rounded-full bg-emerald-500 px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-emerald-950/30 transition hover:bg-emerald-400"
                                 >
                                     💬 WhatsApp Shop
+                                </a>
+                            ) : null}
+                            {store.phoneDigits ? (
+                                <a
+                                    href={`tel:+${store.phoneDigits}`}
+                                    className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-5 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20"
+                                >
+                                    📞 Call Shop
                                 </a>
                             ) : null}
                             {store.googleMapsUrl ? (
