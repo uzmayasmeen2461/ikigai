@@ -9,7 +9,7 @@ import { SiteVisitTracker } from "./SiteVisitTracker";
 import { ToastProvider } from "./ToastProvider";
 import { WhatsAppButton } from "./WhatsAppButton";
 
-const appRoutes = ["/admin", "/dashboard", "/worker", "/partner", "/training", "/payment", "/preview"];
+const appRoutes = ["/admin", "/dashboard", "/worker", "/partner", "/training", "/payment", "/preview", "/shop"];
 
 export function SiteChrome({ children }) {
     const pathname = usePathname();

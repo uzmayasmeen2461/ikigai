@@ -33,6 +33,7 @@ import { formatINR } from "../../app/lib/pricing";
 import { buildFacebookPageCaption, buildInstagramCaption, formatInventoryStatus, productCode, productName, productStock } from "../../app/lib/inventory";
 import { formatStableDateTime } from "../../app/lib/stableDate";
 import { AuthGate } from "../AuthGate";
+import { GoogleStorefrontCard } from "./GoogleStorefrontCard";
 import { DashboardShell } from "../DashboardShell";
 import { EmptyState, ErrorState, FeedbackMessage, SectionHeading, StatCard, VisualActionCard } from "../DashboardUI";
 
@@ -1347,5 +1348,6 @@ export function SyncCenterPage() {
 export function SettingsPage() {
     return <AuthGate allowedRoles="client"><DashboardShell role="client" eyebrow="Workspace" title="Settings" description="Keep your ORVA workspace simple and ready to sync.">
         <section className="dashboard-panel p-6"><SectionHeading title="Workspace settings" description="Your authentication and product data stay connected to Supabase." /><div className="grid gap-4 md:grid-cols-2"><div className="rounded-xl border border-[var(--border)] bg-white p-4"><Settings className="h-5 w-5 text-[var(--accent)]" /><p className="mt-4 font-semibold">Catalog update mode</p><p className="mt-1 text-sm text-[var(--mid)]">Hybrid tracking is enabled. ORVA creates channel update tasks after product changes.</p></div><div className="rounded-xl border border-[var(--border)] bg-white p-4"><ExternalLink className="h-5 w-5 text-[var(--accent)]" /><p className="mt-4 font-semibold">Meta integrations</p><p className="mt-1 text-sm text-[var(--mid)]">Real-time APIs can be enabled after platform approval. Manual completion works now.</p></div></div></section>
+        <GoogleStorefrontCard />
     </DashboardShell></AuthGate>;
 }
