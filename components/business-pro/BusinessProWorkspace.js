@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { openTelegramShare, openWhatsAppShare } from "../../app/lib/directShare";
 import {
     AlertTriangle,
     ArrowRight,
@@ -2234,6 +2235,28 @@ export function BusinessProWorkspace() {
                                             >
                                                 <SlidersHorizontal className="h-4 w-4" />
                                                 <span className="hidden sm:inline">Price</span>
+                                            </button>
+                                        </div>
+
+                                        {/* Concise Direct Chat / Group Share Row (WhatsApp & Telegram) */}
+                                        <div className="mt-2 grid grid-cols-2 gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => openWhatsAppShare({ ...p, price: priced.finalRate })}
+                                                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/75 px-2.5 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100"
+                                                title="Share in WhatsApp chat or group"
+                                            >
+                                                <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                                                WhatsApp
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => openTelegramShare({ ...p, price: priced.finalRate })}
+                                                className="inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-sky-200/80 bg-sky-50/75 px-2.5 text-[11px] font-bold text-sky-800 transition hover:bg-sky-100"
+                                                title="Share in Telegram chat or group"
+                                            >
+                                                <Send className="h-3.5 w-3.5 shrink-0" />
+                                                Telegram
                                             </button>
                                         </div>
                                     </div>

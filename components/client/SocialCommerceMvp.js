@@ -31,6 +31,7 @@ import {
 import { supabase } from "../../app/lib/supabase";
 import { formatINR } from "../../app/lib/pricing";
 import { buildFacebookPageCaption, buildInstagramCaption, formatInventoryStatus, productCode, productName, productStock } from "../../app/lib/inventory";
+import { openTelegramShare, openWhatsAppShare } from "../../app/lib/directShare";
 import { formatStableDateTime } from "../../app/lib/stableDate";
 import { AuthGate } from "../AuthGate";
 import { GoogleStorefrontCard } from "./GoogleStorefrontCard";
@@ -98,6 +99,15 @@ function ProductThumb({ product }) {
 function ChannelLogo({ channel }) {
     if (channel === "whatsapp") {
         return <Image src="/service-logos/whatsapp.jpeg" alt="" width={18} height={18} className="h-[18px] w-[18px] rounded-full object-cover" />;
+    }
+    if (channel === "telegram") {
+        return (
+            <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#229ED9] text-white" aria-hidden="true">
+                <svg viewBox="0 0 24 24" className="h-2.5 w-2.5 fill-current">
+                    <path d="M21.9 3.6c-.4-.3-1-.4-1.6-.2L2.9 10.1c-.9.3-1.5 1-1.4 1.8.1.7.6 1.3 1.4 1.6l4.3 1.4 1.7 5.2c.2.7.8 1.2 1.5 1.3h.2c.6 0 1.2-.3 1.5-.9l2.4-3.7 4.2 3.1c.4.3.9.4 1.4.4.9 0 1.7-.6 1.9-1.6l2.5-13.2c.1-.7-.1-1.4-.6-1.9zm-4.1 3.7-7.7 6.8c-.2.2-.3.4-.4.7l-.5 2.7-1.1-3.3 9.7-6.9z" />
+                </svg>
+            </span>
+        );
     }
 
     if (channel === "instagram") {
@@ -844,35 +854,58 @@ export function ProductsPage() {
                                     return (
                                         <article key={product.id} className="w-full min-w-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-3 shadow-sm">
                                             <div className="flex min-w-0 items-start gap-2.5">
-                                                <label className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)]" aria-label={`Select ${productName(product)}`}>
+                                                <label className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)]" aria-label={`Select ${productName(product)}`}>
                                                     <input
                                                         type="checkbox"
                                                         checked={selected}
                                                         onChange={() => toggleProductSelection(product.id)}
-                                                        className="h-4 w-4 rounded border-[var(--border)]"
+                                                        className="h-3.5 w-3.5 rounded border-[var(--border)]"
                                                     />
                                                 </label>
                                                 <div className="shrink-0">
                                                     <ProductThumb product={product} />
                                                 </div>
                                                 <div className="min-w-0 flex-1">
-                                                    <h3 className="line-clamp-2 text-[13px] font-extrabold leading-snug text-[var(--ink)]">{productName(product)}</h3>
+                                                    <div className="flex items-start justify-between gap-1.5">
+                                                        <h3 className="line-clamp-2 text-[13px] font-extrabold leading-snug text-[var(--ink)]">{productName(product)}</h3>
+                                                        <div className="flex shrink-0 items-center gap-1">
+                                                            <Link
+                                                                href={`/dashboard/products/${product.id}`}
+                                                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+                                                                title="Edit product"
+                                                                aria-label={`Edit ${productName(product)}`}
+                                                            >
+                                                                <Pencil className="h-3.5 w-3.5" />
+                                                            </Link>
+                                                            <button
+                                                                type="button"
+                                                                className={`inline-flex h-7 items-center justify-center rounded-lg border transition ${
+                                                                    pendingDeleteId === product.id
+                                                                        ? "border-red-300 bg-red-600 px-2 text-[10px] font-extrabold text-white"
+                                                                        : "w-7 border-slate-200 bg-slate-50 text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                                                                }`}
+                                                                title="Delete product"
+                                                                aria-label={`Delete ${productName(product)}`}
+                                                                disabled={workingId === product.id}
+                                                                onClick={() => deleteProduct(product)}
+                                                            >
+                                                                {pendingDeleteId === product.id ? "Confirm" : <Trash2 className="h-3.5 w-3.5" />}
+                                                            </button>
+                                                        </div>
+                                                    </div>
                                                     <div className="mt-1.5 flex flex-wrap gap-1 text-[11px] font-bold text-[var(--mid)]">
                                                         <span className="rounded-md bg-[var(--surface)] px-2 py-0.5 text-[var(--ink)]">{formatINR(product.price || 0)}</span>
                                                         <span className="rounded-md bg-[var(--surface)] px-2 py-0.5">Qty {productStock(product)}</span>
-                                                        {productCode(product) ? <span className="max-w-[115px] truncate rounded-md bg-[var(--surface)] px-2 py-0.5">{productCode(product)}</span> : null}
-                                                    </div>
-                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
                                                         <span className={`dashboard-badge text-[10px] ${statusBadge(product.status)}`}>{prettyStatus(product.status)}</span>
-                                                        {product.category ? <span className="dashboard-badge badge-blue max-w-[140px] truncate text-[10px]">{product.category}</span> : null}
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <div className="mt-3 grid w-full grid-cols-2 gap-1.5">
+                                            {/* Clean 4-Channel Share & Publish Strip (Aligned, Non-Congested) */}
+                                            <div className="mt-2.5 grid w-full grid-cols-4 gap-1.5 border-t border-slate-100 pt-2.5">
                                                 <button
                                                     type="button"
-                                                    className="btn-primary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none"
+                                                    className="flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border border-indigo-100 bg-indigo-50/70 px-1 text-[10px] font-bold text-indigo-900 transition active:scale-95 disabled:opacity-45"
                                                     title="Publish to Instagram"
                                                     aria-label={`Publish ${productName(product)} to Instagram`}
                                                     disabled={!onboarding.active}
@@ -883,7 +916,7 @@ export function ProductsPage() {
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    className="btn-primary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none"
+                                                    className="flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border border-blue-100 bg-blue-50/70 px-1 text-[10px] font-bold text-blue-900 transition active:scale-95 disabled:opacity-45"
                                                     title="Publish to Facebook Page"
                                                     aria-label={`Publish ${productName(product)} to Facebook Page`}
                                                     disabled={!onboarding.active}
@@ -892,19 +925,25 @@ export function ProductsPage() {
                                                     <ChannelLogo channel="facebook" />
                                                     <span className="truncate">Facebook</span>
                                                 </button>
-                                                <Link href={`/dashboard/products/${product.id}`} className="btn-secondary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none" title="Edit product">
-                                                    <Pencil className="h-3 w-3 shrink-0" />
-                                                    <span className="truncate">Edit</span>
-                                                </Link>
                                                 <button
                                                     type="button"
-                                                    className={`btn-secondary h-9 w-full min-w-0 justify-center gap-1.5 px-2 text-[11px] font-bold leading-none ${pendingDeleteId === product.id ? "border-red-200 bg-red-50 text-red-700" : ""}`}
-                                                    title="Delete product"
-                                                    disabled={workingId === product.id}
-                                                    onClick={() => deleteProduct(product)}
+                                                    className="flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-200/80 bg-emerald-50/80 px-1 text-[10px] font-bold text-emerald-900 transition active:scale-95"
+                                                    title="Share in WhatsApp chat or group"
+                                                    aria-label={`Share ${productName(product)} on WhatsApp`}
+                                                    onClick={() => openWhatsAppShare(product)}
                                                 >
-                                                    <Trash2 className="h-3 w-3 shrink-0" />
-                                                    <span className="truncate">{pendingDeleteId === product.id ? "Confirm" : "Delete"}</span>
+                                                    <ChannelLogo channel="whatsapp" />
+                                                    <span className="truncate">WhatsApp</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="flex h-12 min-w-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border border-sky-200/80 bg-sky-50/80 px-1 text-[10px] font-bold text-sky-900 transition active:scale-95"
+                                                    title="Share in Telegram chat or group"
+                                                    aria-label={`Share ${productName(product)} on Telegram`}
+                                                    onClick={() => openTelegramShare(product)}
+                                                >
+                                                    <ChannelLogo channel="telegram" />
+                                                    <span className="truncate">Telegram</span>
                                                 </button>
                                             </div>
                                         </article>
@@ -913,7 +952,7 @@ export function ProductsPage() {
                             </div>
                             <div className="hidden overflow-x-auto md:block">
                             <table className="data-table min-w-[1160px]">
-                                <thead><tr><th>Select</th><th>Image</th><th>Name</th><th>SKU</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Actions</th></tr></thead>
+                                <thead><tr><th>Select</th><th>Image</th><th>Name</th><th>SKU</th><th>Category</th><th>Price</th><th>Stock</th><th>Status</th><th>Share &amp; Actions</th></tr></thead>
                                 <tbody>{products.map((product) => (
                                     <tr key={product.id}>
                                         <td>
@@ -932,11 +971,13 @@ export function ProductsPage() {
                                         <td>{formatINR(product.price || 0)}</td>
                                         <td>{productStock(product)}</td>
                                         <td><span className={`dashboard-badge ${statusBadge(product.status)}`}>{prettyStatus(product.status)}</span></td>
-                                        <td><div className="grid min-w-[420px] grid-cols-4 gap-2">
-                                            <Link href={`/dashboard/products/${product.id}`} className="btn-secondary justify-center px-3 py-2" title="Edit product"><Pencil className="h-4 w-4" />Edit</Link>
-                                            <button type="button" className="btn-secondary justify-center px-3 py-2" title="Publish to Instagram" aria-label={`Publish ${productName(product)} to Instagram`} disabled={!onboarding.active} onClick={() => openPublisher(product, "instagram")}><ChannelLogo channel="instagram" />Publish</button>
-                                            <button type="button" className="btn-secondary justify-center px-3 py-2" title="Publish to Facebook Page" aria-label={`Publish ${productName(product)} to Facebook Page`} disabled={!onboarding.active} onClick={() => openPublisher(product, "facebook")}><ChannelLogo channel="facebook" />Publish</button>
-                                            <button type="button" className={`btn-secondary justify-center px-3 py-2 ${pendingDeleteId === product.id ? "border-red-200 bg-red-50 text-red-700" : ""}`} title="Delete product" disabled={workingId === product.id} onClick={() => deleteProduct(product)}><Trash2 className="h-4 w-4" />{pendingDeleteId === product.id ? "Confirm" : "Delete"}</button>
+                                        <td><div className="flex min-w-[360px] items-center gap-1.5">
+                                            <button type="button" className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 text-xs font-bold text-indigo-900 transition hover:bg-indigo-100 disabled:opacity-45" title="Publish to Instagram" aria-label={`Publish ${productName(product)} to Instagram`} disabled={!onboarding.active} onClick={() => openPublisher(product, "instagram")}><ChannelLogo channel="instagram" />IG</button>
+                                            <button type="button" className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 text-xs font-bold text-blue-900 transition hover:bg-blue-100 disabled:opacity-45" title="Publish to Facebook Page" aria-label={`Publish ${productName(product)} to Facebook Page`} disabled={!onboarding.active} onClick={() => openPublisher(product, "facebook")}><ChannelLogo channel="facebook" />FB</button>
+                                            <button type="button" className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/80 px-2.5 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100" title="Share on WhatsApp chat or group" aria-label={`Share ${productName(product)} on WhatsApp`} onClick={() => openWhatsAppShare(product)}><ChannelLogo channel="whatsapp" />WA</button>
+                                            <button type="button" className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-sky-200 bg-sky-50/80 px-2.5 text-xs font-bold text-sky-900 transition hover:bg-sky-100" title="Share on Telegram chat or group" aria-label={`Share ${productName(product)} on Telegram`} onClick={() => openTelegramShare(product)}><ChannelLogo channel="telegram" />TG</button>
+                                            <Link href={`/dashboard/products/${product.id}`} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700" title="Edit product"><Pencil className="h-3.5 w-3.5" /></Link>
+                                            <button type="button" className={`inline-flex h-8 cursor-pointer items-center justify-center rounded-lg border transition ${pendingDeleteId === product.id ? "border-red-300 bg-red-600 px-2.5 text-xs font-bold text-white" : "w-8 border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-600"}`} title="Delete product" disabled={workingId === product.id} onClick={() => deleteProduct(product)}>{pendingDeleteId === product.id ? "Confirm" : <Trash2 className="h-3.5 w-3.5" />}</button>
                                         </div></td>
                                     </tr>
                                 ))}</tbody>
