@@ -20,6 +20,9 @@ export const metadata = {
   description: "Upload products, manage catalog content, and schedule social posts from your phone.",
   applicationName: BRAND.name,
   manifest: "/manifest.webmanifest",
+  verification: {
+    google: "C-YGnhEgfxyyQ5BNMiQO3OCAyWrIK70MUvdFOC3dGdc",
+  },
   appleWebApp: {
     capable: true,
     title: BRAND.name,
