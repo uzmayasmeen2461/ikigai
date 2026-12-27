@@ -10,9 +10,11 @@ import {
     Globe,
     Loader2,
     MapPin,
+    Pencil,
     Save,
     Search,
     Sparkles,
+    X,
 } from "lucide-react";
 import { supabase } from "../../app/lib/supabase";
 
@@ -34,9 +36,75 @@ function clientSlugify(input = "") {
         .slice(0, 64);
 }
 
+const FIELD_DEFS = [
+    {
+        key: "shopName",
+        label: "Shop / Business Name",
+        placeholder: "e.g. Royal Garments & Boutique",
+        required: true,
+    },
+    {
+        key: "slug",
+        label: "Custom Google Shop Link",
+        placeholder: "royal-garments-hyderabad",
+        isSlug: true,
+        required: true,
+    },
+    {
+        key: "category",
+        label: "Business Category (Google Keyword)",
+        placeholder: "e.g. Garment Shop, Hardware Showroom, Umrah Travels",
+    },
+    {
+        key: "contactName",
+        label: "Owner / Order Contact Name",
+        placeholder: "e.g. Mohammed Aamir / Sales Desk",
+    },
+    {
+        key: "phone",
+        label: "Mobile / Call Number",
+        placeholder: "e.g. +91 98765 43210",
+    },
+    {
+        key: "whatsapp",
+        label: "WhatsApp Order Number",
+        placeholder: "e.g. +91 98765 43210",
+    },
+    {
+        key: "city",
+        label: "City",
+        placeholder: "e.g. Hyderabad, Mumbai, Delhi, Bangalore",
+    },
+    {
+        key: "area",
+        label: "Area / Locality",
+        placeholder: "e.g. Banjara Hills, Abids, Tolichowki",
+    },
+    {
+        key: "address",
+        label: "Full Shop Address",
+        placeholder: "Shop No., Main Road, Landmark, City, Pincode",
+        fullWidth: true,
+    },
+    {
+        key: "googleMapsUrl",
+        label: "Google Maps Link (Optional)",
+        placeholder: "https://maps.google.com/...",
+        fullWidth: true,
+    },
+    {
+        key: "tagline",
+        label: "Short Google Description / Tagline",
+        placeholder: "Best ethnic wear, kurtis & men's garments with latest collection and home delivery.",
+        fullWidth: true,
+    },
+];
+
 export function GoogleStorefrontCard() {
     const [loading, setLoading] = useState(true);
-    const [saving, setSaving] = useState(false);
+    const [savingField, setSavingField] = useState(null); // field key or "all"
+    const [savedFlash, setSavedFlash] = useState({});
+    const [editingFields, setEditingFields] = useState({});
     const [copied, setCopied] = useState(false);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
@@ -50,7 +118,7 @@ export function GoogleStorefrontCard() {
     });
     const checkTimerRef = useRef(null);
 
-    const [form, setForm] = useState({
+    const emptyForm = {
         shopName: "",
         contactName: "",
         category: "",
@@ -64,7 +132,10 @@ export function GoogleStorefrontCard() {
         slug: "",
         url: "",
         enabled: true,
-    });
+    };
+
+    const [form, setForm] = useState(emptyForm);
+    const [savedSnapshot, setSavedSnapshot] = useState(emptyForm);
 
     useEffect(() => {
         let active = true;
@@ -75,7 +146,7 @@ export function GoogleStorefrontCard() {
                 if (!active) return;
                 if (res.ok && data?.storefront) {
                     const sf = data.storefront;
-                    setForm({
+                    const loaded = {
                         shopName: sf.shopName === "ORVA Partner Store" ? "" : sf.shopName || "",
                         contactName: sf.contactName || "",
                         category: sf.category || "",
@@ -89,7 +160,9 @@ export function GoogleStorefrontCard() {
                         slug: sf.slug || "",
                         url: sf.url || "",
                         enabled: sf.enabled !== false,
-                    });
+                    };
+                    setForm(loaded);
+                    setSavedSnapshot(loaded);
                     if (sf.hasCustomSlug) setSlugTouched(true);
                     setProductCount(Number(data.productCount || 0));
                 }
@@ -143,32 +216,36 @@ export function GoogleStorefrontCard() {
             } catch {
                 setSlugStatus({ checking: false, available: true, reason: "", suggestions: [] });
             }
-        }, 350);
+        }, 320);
 
         return () => {
             if (checkTimerRef.current) clearTimeout(checkTimerRef.current);
         };
     }, [form.slug, form.city, loading]);
 
-    function handleShopNameChange(val) {
-        setForm((prev) => {
-            const next = { ...prev, shopName: val };
-            if (!slugTouched) {
-                const auto = clientSlugify(val);
-                if (auto) next.slug = auto;
-            }
-            return next;
-        });
-    }
-
-    function handleSlugChange(val) {
-        setSlugTouched(true);
-        const sanitized = String(val || "")
-            .toLowerCase()
-            .replace(/[^a-z0-9-]/g, "-")
-            .replace(/-{2,}/g, "-")
-            .slice(0, 64);
-        setForm((prev) => ({ ...prev, slug: sanitized }));
+    function handleFieldChange(key, val) {
+        if (key === "shopName") {
+            setForm((prev) => {
+                const next = { ...prev, shopName: val };
+                if (!slugTouched) {
+                    const auto = clientSlugify(val);
+                    if (auto) next.slug = auto;
+                }
+                return next;
+            });
+            return;
+        }
+        if (key === "slug") {
+            setSlugTouched(true);
+            const sanitized = String(val || "")
+                .toLowerCase()
+                .replace(/[^a-z0-9-]/g, "-")
+                .replace(/-{2,}/g, "-")
+                .slice(0, 64);
+            setForm((prev) => ({ ...prev, slug: sanitized }));
+            return;
+        }
+        setForm((prev) => ({ ...prev, [key]: val }));
     }
 
     function applySuggestion(suggestedSlug) {
@@ -176,22 +253,43 @@ export function GoogleStorefrontCard() {
         setForm((prev) => ({ ...prev, slug: suggestedSlug }));
     }
 
-    async function handleSave(e) {
-        e.preventDefault();
-        if (!slugStatus.available) {
+    function startEditing(key) {
+        setError("");
+        setMessage("");
+        setEditingFields((prev) => ({ ...prev, [key]: true }));
+    }
+
+    function cancelEditing(key) {
+        setError("");
+        setForm((prev) => ({
+            ...prev,
+            [key]: savedSnapshot[key] ?? "",
+        }));
+        setEditingFields((prev) => {
+            const next = { ...prev };
+            delete next[key];
+            return next;
+        });
+    }
+
+    async function persistStorefront(triggerKey = "all", overrideForm = null) {
+        const payloadForm = overrideForm || form;
+        if (!slugStatus.available && (triggerKey === "slug" || triggerKey === "all")) {
             setError(slugStatus.reason || "Please choose an available shop link first.");
-            return;
+            return false;
         }
-        setSaving(true);
+
+        setSavingField(triggerKey);
         setMessage("");
         setError("");
+
         try {
             const res = await authedFetch("/api/client/google-storefront", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    ...form,
-                    slug: clientSlugify(form.slug),
+                    ...payloadForm,
+                    slug: clientSlugify(payloadForm.slug),
                 }),
             });
             const data = await res.json();
@@ -205,22 +303,54 @@ export function GoogleStorefrontCard() {
                         suggestions: data.suggestions,
                     });
                 }
-            } else if (data?.storefront) {
-                setSlugTouched(true);
-                setForm((prev) => ({
-                    ...prev,
-                    slug: data.storefront.slug,
-                    url: data.storefront.url,
-                }));
-                setMessage(
-                    `Published! Your custom Google storefront (${data.storefront.url}) is now live and automatically synced with ORVA's Google Sitemap (₹0 cost).`
-                );
+                return false;
             }
+
+            if (data?.storefront) {
+                const sf = data.storefront;
+                const synced = {
+                    ...payloadForm,
+                    slug: sf.slug,
+                    url: sf.url,
+                };
+                setSlugTouched(true);
+                setForm(synced);
+                setSavedSnapshot(synced);
+
+                if (triggerKey === "all") {
+                    setEditingFields({});
+                    setMessage(
+                        `Published! Your Google storefront (${sf.url}) is live and synced with Google Sitemap (₹0 cost).`
+                    );
+                } else {
+                    setEditingFields((prev) => {
+                        const next = { ...prev };
+                        delete next[triggerKey];
+                        return next;
+                    });
+                    setSavedFlash((prev) => ({ ...prev, [triggerKey]: true }));
+                    setTimeout(() => {
+                        setSavedFlash((prev) => {
+                            const next = { ...prev };
+                            delete next[triggerKey];
+                            return next;
+                        });
+                    }, 2200);
+                }
+            }
+            return true;
         } catch (err) {
             setError(err?.message || "Network error while saving.");
+            return false;
         } finally {
-            setSaving(false);
+            setSavingField(null);
         }
+    }
+
+    async function handleToggleEnabled(checked) {
+        const nextForm = { ...form, enabled: checked };
+        setForm(nextForm);
+        await persistStorefront("all", nextForm);
     }
 
     const previewSlug = clientSlugify(form.slug) || "your-shop-name";
@@ -236,6 +366,8 @@ export function GoogleStorefrontCard() {
     const googleCheckQuery = encodeURIComponent(
         `"${previewName}"${form.city.trim() ? ` ${form.city.trim()}` : ""}`
     );
+
+    const hasAnyEditing = Object.keys(editingFields).length > 0;
 
     function copyUrl() {
         const target = form.url || previewUrl;
@@ -253,7 +385,7 @@ export function GoogleStorefrontCard() {
                         Google-Indexed Storefront &amp; Custom Shop Link
                     </h2>
                     <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--mid)]">
-                        Choose your own clean Google URL, preview how your shop looks on Google Search, edit all business &amp; contact details, and publish automatically to Google ({productCount} catalog items synced · ₹0 cost).
+                        Tap <strong className="text-[var(--ink)]">Edit</strong> next to any field below to customize your shop name, link, mobile/WhatsApp number, address, or Google Maps link — then tap <strong className="text-[var(--ink)]">Save</strong> ({productCount} catalog items synced · ₹0 cost).
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -331,210 +463,229 @@ export function GoogleStorefrontCard() {
                     <Loader2 className="h-4 w-4 animate-spin" /> Loading storefront settings...
                 </div>
             ) : (
-                <form onSubmit={handleSave} className="mt-6 grid gap-4 md:grid-cols-2">
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Shop / Business Name *
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. Royal Garments & Boutique"
-                            value={form.shopName}
-                            onChange={(e) => handleShopNameChange(e.target.value)}
-                            required
-                        />
-                    </div>
+                <div className="mt-6">
+                    <div className="grid gap-4 md:grid-cols-2">
+                        {FIELD_DEFS.map((field) => {
+                            const isEditing = Boolean(editingFields[field.key]);
+                            const isSavingThis = savingField === field.key || savingField === "all";
+                            const justSaved = Boolean(savedFlash[field.key]);
+                            const rawValue = String(form[field.key] || "").trim();
+                            const canSaveThis = field.isSlug
+                                ? !slugStatus.checking && slugStatus.available && !isSavingThis
+                                : !isSavingThis;
 
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Custom Google Shop Link *
-                        </label>
-                        <div className="mt-1.5 flex items-center overflow-hidden rounded-xl border border-[var(--border)] bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20">
-                            <span className="shrink-0 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-500 border-r border-slate-200">
-                                orva.digital/shop/
-                            </span>
-                            <input
-                                className="w-full px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none"
-                                placeholder="royal-garments-hyderabad"
-                                value={form.slug}
-                                onChange={(e) => handleSlugChange(e.target.value)}
-                                required
-                            />
-                        </div>
-
-                        {/* Live Availability Feedback */}
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                            {slugStatus.checking ? (
-                                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking link availability...
-                                </span>
-                            ) : slugStatus.available ? (
-                                <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700">
-                                    <CheckCircle2 className="h-3.5 w-3.5" />
-                                    {slugStatus.reason || "Available on www.orva.digital!"}
-                                </span>
-                            ) : (
-                                <div className="w-full space-y-2">
-                                    <span className="inline-flex items-center gap-1.5 font-bold text-rose-600">
-                                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                                        {slugStatus.reason}
-                                    </span>
-                                    {slugStatus.suggestions?.length ? (
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                            <span className="font-semibold text-slate-500">Try available:</span>
-                                            {slugStatus.suggestions.map((sug) => (
-                                                <button
-                                                    key={sug}
-                                                    type="button"
-                                                    onClick={() => applySuggestion(sug)}
-                                                    className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 ring-1 ring-blue-200 transition hover:bg-blue-100"
-                                                >
-                                                    {sug}
-                                                </button>
-                                            ))}
+                            return (
+                                <div
+                                    key={field.key}
+                                    className={`rounded-2xl border p-4 transition-all ${
+                                        field.fullWidth ? "md:col-span-2" : ""
+                                    } ${
+                                        isEditing
+                                            ? "border-blue-400 bg-blue-50/35 ring-2 ring-blue-500/20 shadow-sm"
+                                            : "border-slate-200 bg-white hover:border-slate-300"
+                                    }`}
+                                >
+                                    {/* Field Header with Clear Edit -> Save Button */}
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex min-w-0 items-center gap-2">
+                                            <label className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                                                {field.label}
+                                            </label>
+                                            {justSaved ? (
+                                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                                                    <Check className="h-3 w-3" /> Saved
+                                                </span>
+                                            ) : null}
                                         </div>
-                                    ) : null}
+
+                                        <div className="flex shrink-0 items-center gap-1.5">
+                                            {isEditing ? (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => cancelEditing(field.key)}
+                                                        disabled={isSavingThis}
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50"
+                                                    >
+                                                        <X className="h-3.5 w-3.5" />
+                                                        Cancel
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => persistStorefront(field.key)}
+                                                        disabled={!canSaveThis}
+                                                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-500 disabled:opacity-50"
+                                                    >
+                                                        {isSavingThis ? (
+                                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                                        ) : (
+                                                            <Save className="h-3.5 w-3.5" />
+                                                        )}
+                                                        {isSavingThis ? "Saving..." : "Save"}
+                                                    </button>
+                                                </>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => startEditing(field.key)}
+                                                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-blue-700 transition hover:bg-blue-100"
+                                                >
+                                                    <Pencil className="h-3.5 w-3.5" />
+                                                    Edit
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Field Body: Read View vs Active Input View */}
+                                    {isEditing ? (
+                                        <div className="mt-3">
+                                            {field.isSlug ? (
+                                                <div className="flex items-center overflow-hidden rounded-xl border border-blue-300 bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20">
+                                                    <span className="shrink-0 border-r border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-500">
+                                                        orva.digital/shop/
+                                                    </span>
+                                                    <input
+                                                        autoFocus
+                                                        className="w-full px-3 py-2.5 text-sm font-semibold text-slate-900 outline-none"
+                                                        placeholder={field.placeholder}
+                                                        value={form.slug}
+                                                        onChange={(e) => handleFieldChange("slug", e.target.value)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === "Enter" && canSaveThis) {
+                                                                e.preventDefault();
+                                                                persistStorefront("slug");
+                                                            }
+                                                        }}
+                                                    />
+                                                </div>
+                                            ) : (
+                                                <input
+                                                    autoFocus
+                                                    className="w-full rounded-xl border border-blue-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                                                    placeholder={field.placeholder}
+                                                    value={form[field.key] || ""}
+                                                    onChange={(e) => handleFieldChange(field.key, e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === "Enter" && canSaveThis) {
+                                                            e.preventDefault();
+                                                            persistStorefront(field.key);
+                                                        }
+                                                    }}
+                                                />
+                                            )}
+
+                                            {/* Live Availability Feedback for Custom Slug */}
+                                            {field.isSlug ? (
+                                                <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                                                    {slugStatus.checking ? (
+                                                        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+                                                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking link availability...
+                                                        </span>
+                                                    ) : slugStatus.available ? (
+                                                        <span className="inline-flex items-center gap-1.5 font-bold text-emerald-700">
+                                                            <CheckCircle2 className="h-3.5 w-3.5" />
+                                                            {slugStatus.reason || "Available on www.orva.digital!"}
+                                                        </span>
+                                                    ) : (
+                                                        <div className="w-full space-y-2">
+                                                            <span className="inline-flex items-center gap-1.5 font-bold text-rose-600">
+                                                                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                                                                {slugStatus.reason}
+                                                            </span>
+                                                            {slugStatus.suggestions?.length ? (
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="font-semibold text-slate-500">Try available:</span>
+                                                                    {slugStatus.suggestions.map((sug) => (
+                                                                        <button
+                                                                            key={sug}
+                                                                            type="button"
+                                                                            onClick={() => applySuggestion(sug)}
+                                                                            className="rounded-full bg-white px-2.5 py-1 text-xs font-bold text-blue-700 ring-1 ring-blue-300 transition hover:bg-blue-100"
+                                                                        >
+                                                                            {sug}
+                                                                        </button>
+                                                                    ))}
+                                                                </div>
+                                                            ) : null}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            ) : null}
+                                        </div>
+                                    ) : (
+                                        <div
+                                            onClick={() => startEditing(field.key)}
+                                            role="button"
+                                            tabIndex={0}
+                                            onKeyDown={(e) => {
+                                                if (e.key === "Enter" || e.key === " ") {
+                                                    e.preventDefault();
+                                                    startEditing(field.key);
+                                                }
+                                            }}
+                                            className="mt-2.5 cursor-pointer rounded-xl bg-slate-50 px-3.5 py-2.5 text-sm transition hover:bg-slate-100/80"
+                                        >
+                                            {field.isSlug ? (
+                                                <p className="truncate font-semibold text-blue-700">
+                                                    www.orva.digital/shop/{rawValue || "your-shop-name"}
+                                                </p>
+                                            ) : rawValue ? (
+                                                <p className="break-words font-semibold text-slate-900">{rawValue}</p>
+                                            ) : (
+                                                <p className="italic text-slate-400">
+                                                    Not added yet — tap Edit to enter {field.label.toLowerCase()}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
+                            );
+                        })}
                     </div>
 
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Business Category (Google Keyword)
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. Garment Shop, Hardware Showroom, Umrah Travels"
-                            value={form.category}
-                            onChange={(e) => setForm((p) => ({ ...p, category: e.target.value }))}
-                        />
-                    </div>
-
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Owner / Order Contact Name
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. Mohammed Aamir / Sales Desk"
-                            value={form.contactName}
-                            onChange={(e) => setForm((p) => ({ ...p, contactName: e.target.value }))}
-                        />
-                    </div>
-
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Mobile / Call Number
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. +91 98765 43210"
-                            value={form.phone}
-                            onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
-                        />
-                    </div>
-
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            WhatsApp Order Number
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. +91 98765 43210"
-                            value={form.whatsapp}
-                            onChange={(e) => setForm((p) => ({ ...p, whatsapp: e.target.value }))}
-                        />
-                    </div>
-
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">City</label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. Hyderabad, Mumbai, Delhi, Bangalore"
-                            value={form.city}
-                            onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
-                        />
-                    </div>
-
-                    <div>
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Area / Locality
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="e.g. Banjara Hills, Abids, Tolichowki"
-                            value={form.area}
-                            onChange={(e) => setForm((p) => ({ ...p, area: e.target.value }))}
-                        />
-                    </div>
-
-                    <div className="md:col-span-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Full Shop Address
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="Shop No., Main Road, Landmark, City, Pincode"
-                            value={form.address}
-                            onChange={(e) => setForm((p) => ({ ...p, address: e.target.value }))}
-                        />
-                    </div>
-
-                    <div className="md:col-span-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Google Maps Link (Optional)
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="https://maps.google.com/..."
-                            value={form.googleMapsUrl}
-                            onChange={(e) => setForm((p) => ({ ...p, googleMapsUrl: e.target.value }))}
-                        />
-                    </div>
-
-                    <div className="md:col-span-2">
-                        <label className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                            Short Google Description / Tagline
-                        </label>
-                        <input
-                            className="input-field mt-1.5 w-full"
-                            placeholder="Best ethnic wear, kurtis & men's garments with latest collection and home delivery."
-                            value={form.tagline}
-                            onChange={(e) => setForm((p) => ({ ...p, tagline: e.target.value }))}
-                        />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 md:col-span-2">
-                        <label className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                    {/* Bottom Google Visibility Toggle & Publish All Action */}
+                    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3.5">
+                        <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-[var(--ink)]">
                             <input
                                 type="checkbox"
                                 checked={form.enabled}
-                                onChange={(e) => setForm((p) => ({ ...p, enabled: e.target.checked }))}
+                                onChange={(e) => handleToggleEnabled(e.target.checked)}
+                                className="h-4 w-4 accent-blue-600"
                             />
-                            List my shop automatically on Google (ORVA public sitemap)
+                            List my shop automatically on Google (ORVA public sitemap · ₹0)
                         </label>
+
                         <button
-                            type="submit"
-                            disabled={saving || slugStatus.checking || !slugStatus.available}
+                            type="button"
+                            onClick={() => persistStorefront("all")}
+                            disabled={savingField !== null || slugStatus.checking || !slugStatus.available}
                             className="btn-primary disabled:opacity-50"
                         >
-                            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                            {saving ? "Saving..." : "Save & Publish to Google"}
+                            {savingField === "all" ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                                <Save className="h-4 w-4" />
+                            )}
+                            {savingField === "all"
+                                ? "Publishing..."
+                                : hasAnyEditing
+                                    ? "Save All & Publish to Google"
+                                    : "Save & Publish to Google"}
                         </button>
                     </div>
 
                     {message ? (
-                        <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 md:col-span-2">
+                        <p className="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
                             {message}
                         </p>
                     ) : null}
                     {error ? (
-                        <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700 md:col-span-2">
+                        <p className="mt-4 rounded-xl bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
                             {error}
                         </p>
                     ) : null}
-                </form>
+                </div>
             )}
         </section>
     );
