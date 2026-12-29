@@ -49,30 +49,49 @@ export function PwaInstallPrompt() {
 
         const mobile = isMobileDevice();
 
+        if (window.__orvaDeferredPrompt) {
+            setInstallEvent(window.__orvaDeferredPrompt);
+            setVisible(true);
+        }
+
         function handleBeforeInstallPrompt(event) {
             event.preventDefault();
+            window.__orvaDeferredPrompt = event;
             setInstallEvent(event);
             setVisible(true);
         }
 
+        function handleGlobalReady() {
+            if (window.__orvaDeferredPrompt) {
+                setInstallEvent(window.__orvaDeferredPrompt);
+                setVisible(true);
+            }
+        }
+
         function handleInstalled() {
+            window.__orvaDeferredPrompt = null;
+            setInstallEvent(null);
             setVisible(false);
             window.localStorage.setItem("orva-pwa-install-dismissed", "true");
         }
 
         window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+        window.addEventListener("orva:install-ready", handleGlobalReady);
         window.addEventListener("appinstalled", handleInstalled);
+        window.addEventListener("orva:app-installed", handleInstalled);
 
         const fallbackTimer = window.setTimeout(() => {
-            if (mobile && (detectedIos || !installEvent)) setVisible(true);
+            if (mobile && (detectedIos || !window.__orvaDeferredPrompt)) setVisible(true);
         }, 2000);
 
         return () => {
             window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
+            window.removeEventListener("orva:install-ready", handleGlobalReady);
             window.removeEventListener("appinstalled", handleInstalled);
+            window.removeEventListener("orva:app-installed", handleInstalled);
             window.clearTimeout(fallbackTimer);
         };
-    }, [installEvent]);
+    }, []);
 
     const canInstall = Boolean(installEvent);
     const helperText = useMemo(() => {

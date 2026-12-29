@@ -19,6 +19,7 @@ import {
     ShieldCheck,
     Smartphone,
     Sparkles,
+    X,
     Zap,
 } from "lucide-react";
 import { OrvaCosmicGlacierBackdrop } from "./OrvaCosmicGlacierBackdrop";
@@ -89,11 +90,15 @@ export function DownloadAppClient() {
     const [installed, setInstalled] = useState(false);
     const [copied, setCopied] = useState(false);
     const [showAndroidManualTip, setShowAndroidManualTip] = useState(false);
+    const [showInstallModal, setShowInstallModal] = useState(false);
 
     useEffect(() => {
         const detected = detectClientEnv();
         setEnv(detected);
         if (detected.isStandalone) setInstalled(true);
+        if (window.__orvaDeferredPrompt) {
+            setInstallEvent(window.__orvaDeferredPrompt);
+        }
 
         async function checkRelatedApps() {
             if (!navigator.getInstalledRelatedApps) return;
@@ -103,39 +108,67 @@ export function DownloadAppClient() {
 
         function onBeforeInstall(event) {
             event.preventDefault();
+            window.__orvaDeferredPrompt = event;
             setInstallEvent(event);
             setShowAndroidManualTip(false);
         }
 
+        function onGlobalReady() {
+            if (window.__orvaDeferredPrompt) {
+                setInstallEvent(window.__orvaDeferredPrompt);
+                setShowAndroidManualTip(false);
+            }
+        }
+
         function onAppInstalled() {
+            window.__orvaDeferredPrompt = null;
             setInstalled(true);
             setInstallEvent(null);
+            setShowInstallModal(false);
             window.localStorage.setItem("orva-pwa-install-dismissed", "true");
         }
 
         checkRelatedApps();
         window.addEventListener("beforeinstallprompt", onBeforeInstall);
+        window.addEventListener("orva:install-ready", onGlobalReady);
         window.addEventListener("appinstalled", onAppInstalled);
+        window.addEventListener("orva:app-installed", onAppInstalled);
 
         return () => {
             window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+            window.removeEventListener("orva:install-ready", onGlobalReady);
             window.removeEventListener("appinstalled", onAppInstalled);
+            window.removeEventListener("orva:app-installed", onAppInstalled);
         };
     }, []);
 
+    function openInAndroidChrome() {
+        const hostPath =
+            typeof window !== "undefined"
+                ? `${window.location.host}/download`
+                : "www.orva.digital/download";
+        window.location.href = `intent://${hostPath}#Intent;scheme=https;package=com.android.chrome;end`;
+    }
+
     async function handleInstantInstall() {
-        if (!installEvent) {
-            setShowAndroidManualTip(true);
-            return;
+        const promptEvt = installEvent || (typeof window !== "undefined" ? window.__orvaDeferredPrompt : null);
+        if (promptEvt) {
+            try {
+                promptEvt.prompt();
+                const choice = await promptEvt.userChoice.catch(() => null);
+                window.__orvaDeferredPrompt = null;
+                setInstallEvent(null);
+                if (choice?.outcome === "accepted") {
+                    setInstalled(true);
+                    setShowInstallModal(false);
+                    return;
+                }
+            } catch {
+                // Fall through to visible modal guide
+            }
         }
-        installEvent.prompt();
-        const choice = await installEvent.userChoice.catch(() => null);
-        setInstallEvent(null);
-        if (choice?.outcome === "accepted") {
-            setInstalled(true);
-        } else {
-            setShowAndroidManualTip(true);
-        }
+        setShowAndroidManualTip(true);
+        setShowInstallModal(true);
     }
 
     async function copyDownloadLink() {
@@ -253,6 +286,45 @@ export function DownloadAppClient() {
                     )}
                 </div>
             </section>
+
+            {/* In-App Browser Warning for Android users clicking from WhatsApp/Instagram/Facebook */}
+            {isAndroid && env.isInAppBrowser && !installed ? (
+                <section className="mx-auto -mt-6 max-w-4xl px-4 sm:px-6">
+                    <div className="rounded-3xl border-2 border-emerald-400/80 bg-emerald-50 p-5 text-emerald-950 shadow-xl sm:p-6">
+                        <div className="flex items-start gap-3.5">
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white">
+                                <AlertTriangle className="h-5 w-5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <h2 className="text-base font-bold sm:text-lg">
+                                    Open in Google Chrome to Install ORVA
+                                </h2>
+                                <p className="mt-1 text-sm leading-6 text-emerald-900">
+                                    You opened this link inside WhatsApp, Instagram, or Facebook. Android only allows installing apps from <strong>Google Chrome</strong>. Tap the button below (or tap <strong>⋮ → Open in Chrome</strong>).
+                                </p>
+                                <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={openInAndroidChrome}
+                                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-800"
+                                    >
+                                        <ExternalLink className="h-4 w-4" />
+                                        Open in Google Chrome
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={copyDownloadLink}
+                                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-emerald-300 bg-white px-4 py-2.5 text-xs font-bold text-emerald-900 transition hover:bg-emerald-100"
+                                    >
+                                        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                                        {copied ? "Link Copied!" : "Copy Link"}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            ) : null}
 
             {/* In-App Browser Warning for iPhone users clicking from WhatsApp/Instagram */}
             {isIos && (env.isInAppBrowser || env.isIosNonSafari) && !installed ? (
@@ -506,6 +578,96 @@ export function DownloadAppClient() {
                     })}
                 </div>
             </section>
+
+            {/* Immediate Visible Install Guide Modal (so clicking Install NEVER looks like nothing happened!) */}
+            {showInstallModal && !installed ? (
+                <div
+                    className="fixed inset-0 z-[95] flex items-end justify-center bg-slate-950/70 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="android-install-modal-title"
+                >
+                    <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-5 text-slate-900 shadow-2xl sm:p-6">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-600 text-white">
+                                    <Download className="h-5 w-5" />
+                                </div>
+                                <div>
+                                    <h3 id="android-install-modal-title" className="text-base font-extrabold text-slate-900 sm:text-lg">
+                                        Install ORVA on Your Phone
+                                    </h3>
+                                    <p className="text-xs font-medium text-slate-500">
+                                        Takes 5 seconds · Zero Play Store wait
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowInstallModal(false)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                aria-label="Close install guide"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        </div>
+
+                        {isAndroid && env.isInAppBrowser ? (
+                            <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-5 text-amber-950">
+                                <p className="font-bold">You’re inside WhatsApp / Instagram browser</p>
+                                <p className="mt-1">Tap below to switch to Google Chrome, then tap <strong>Install</strong>:</p>
+                                <button
+                                    type="button"
+                                    onClick={openInAndroidChrome}
+                                    className="mt-2.5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700"
+                                >
+                                    <ExternalLink className="h-4 w-4" />
+                                    Open in Google Chrome Now
+                                </button>
+                            </div>
+                        ) : null}
+
+                        <ol className="mt-4 space-y-2.5 text-sm text-slate-700">
+                            <li className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">1</span>
+                                <span>
+                                    Open <strong>orva.digital/download</strong> in <strong>Google Chrome</strong> (if you’re in another browser, tap <strong>Copy Link</strong> below).
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">2</span>
+                                <span>
+                                    Tap the <strong>⋮ three dots</strong> at the top-right corner of Chrome and tap <strong>“Install app”</strong> or <strong>“Add to Home screen”</strong>.
+                                </span>
+                            </li>
+                            <li className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">3</span>
+                                <span>
+                                    Tap <strong>Install</strong> — the ORVA icon appears immediately on your phone Home Screen!
+                                </span>
+                            </li>
+                        </ol>
+
+                        <div className="mt-4 grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={copyDownloadLink}
+                                className="inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                            >
+                                {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                {copied ? "Copied!" : "Copy Link"}
+                            </button>
+                            <Link
+                                href="/dashboard"
+                                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 text-xs font-extrabold text-white hover:bg-blue-700"
+                            >
+                                Open Web App
+                                <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
         </main>
     );
 }

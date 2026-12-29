@@ -1,4 +1,4 @@
-const CACHE_NAME = "orva-pwa-v2-alpha-logo";
+const CACHE_NAME = "orva-pwa-v3-alpha-logo";
 const STATIC_CACHE_URLS = [
   "/",
   "/login",
