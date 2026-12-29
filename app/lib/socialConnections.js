@@ -465,7 +465,10 @@ export async function completeFacebookLogin({ code, state, origin }) {
         if (missingPermissions.length) {
             throw new Error(`Meta did not grant the required Page permissions: ${missingPermissions.join(", ")}. Remove ORVA Social Commerce from Facebook Business Integrations, then reconnect and keep every permission enabled.`);
         }
-        throw new Error("Meta granted the required permissions but returned no Facebook Pages. Confirm this Facebook account has full control of a Page, then reconnect and select that Page.");
+        const who = profile?.name ? ` (${profile.name})` : "";
+        throw new Error(
+            `Meta authorized Facebook account${who} with required permissions, but returned 0 Pages. Either no Page was checked in the Facebook popup, this account does not have Full Control on a Page, or this external Facebook user needs a Meta App Tester/Admin role until Meta App Review (Advanced Access for pages_show_list) is approved.`
+        );
     }
     const expiresIn = Number(tokenDetails.expires_in || 0);
     const tokenExpiresAt = expiresIn
