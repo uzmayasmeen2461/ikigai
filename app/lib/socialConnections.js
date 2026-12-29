@@ -370,13 +370,21 @@ export async function completeFacebookLogin({ code, state, origin }) {
     let tokenDetails = longToken.access_token ? longToken : token;
     const profileParams = new URLSearchParams({ fields: "id,name", access_token: accessToken });
     const profile = await metaRequest(`https://graph.facebook.com/${facebookGraphVersion}/me?${profileParams.toString()}`);
-    const loadManagedPages = (candidateToken) => {
+    const loadManagedPages = async (candidateToken) => {
         const pageParams = new URLSearchParams({
-            fields: "id,name,access_token,tasks",
+            fields: "id,name,access_token",
             limit: "100",
             access_token: candidateToken,
         });
-        return metaCollection(`https://graph.facebook.com/${facebookGraphVersion}/me/accounts?${pageParams.toString()}`);
+        const pages = await metaCollection(`https://graph.facebook.com/${facebookGraphVersion}/me/accounts?${pageParams.toString()}`).catch(() => []);
+        if (pages.some((p) => p?.id)) return pages;
+        // Fallback: minimal fields without access_token in case token lacks page token scope on one item
+        const minimalParams = new URLSearchParams({
+            fields: "id,name",
+            limit: "100",
+            access_token: candidateToken,
+        });
+        return metaCollection(`https://graph.facebook.com/${facebookGraphVersion}/me/accounts?${minimalParams.toString()}`).catch(() => []);
     };
     const loadBusinessManagedPages = async (candidateToken) => {
         const businessParams = new URLSearchParams({
@@ -390,7 +398,7 @@ export async function completeFacebookLogin({ code, state, origin }) {
             if (!business?.id) continue;
             for (const edge of ["owned_pages", "client_pages"]) {
                 const pageParams = new URLSearchParams({
-                    fields: "id,name,access_token,tasks",
+                    fields: "id,name,access_token",
                     limit: "100",
                     access_token: candidateToken,
                 });
@@ -400,6 +408,7 @@ export async function completeFacebookLogin({ code, state, origin }) {
         }
         return [...new Map(pages.filter((page) => page?.id).map((page) => [page.id, page])).values()];
     };
+    let lastGranularTargetCount = 0;
     const loadGranularScopePages = async (candidateToken) => {
         const debugParams = new URLSearchParams({
             input_token: candidateToken,
@@ -421,14 +430,23 @@ export async function completeFacebookLogin({ code, state, origin }) {
         if (!targetIds.length) {
             targetIds = [...new Set(targetSets.flatMap((ids) => [...ids]))];
         }
+        lastGranularTargetCount = Math.max(lastGranularTargetCount, targetIds.length);
 
         const pages = [];
         for (const pageId of targetIds) {
+            // Note: Do NOT request `tasks` on /{pageId} — Meta Graph API throws #100 nonexisting field (tasks) on Page node!
             const pageParams = new URLSearchParams({
-                fields: "id,name,access_token,tasks",
+                fields: "id,name,access_token",
                 access_token: candidateToken,
             });
-            const page = await metaRequest(`https://graph.facebook.com/${facebookGraphVersion}/${pageId}?${pageParams.toString()}`).catch(() => null);
+            let page = await metaRequest(`https://graph.facebook.com/${facebookGraphVersion}/${pageId}?${pageParams.toString()}`).catch(() => null);
+            if (!page?.id) {
+                const basicParams = new URLSearchParams({
+                    fields: "id,name",
+                    access_token: candidateToken,
+                });
+                page = await metaRequest(`https://graph.facebook.com/${facebookGraphVersion}/${pageId}?${basicParams.toString()}`).catch(() => null);
+            }
             if (page?.id) pages.push(page);
         }
         return pages;
@@ -466,8 +484,11 @@ export async function completeFacebookLogin({ code, state, origin }) {
             throw new Error(`Meta did not grant the required Page permissions: ${missingPermissions.join(", ")}. Remove ORVA Social Commerce from Facebook Business Integrations, then reconnect and keep every permission enabled.`);
         }
         const who = profile?.name ? ` (${profile.name})` : "";
+        const selectedHint = lastGranularTargetCount > 0
+            ? ` Meta returned ${lastGranularTargetCount} selected Page ID(s) but could not read them.`
+            : " Meta returned 0 selected Page IDs — open Facebook Settings → Business Integrations, remove ORVA, then reconnect and make sure the Page checkbox is ticked.";
         throw new Error(
-            `Meta authorized Facebook account${who} with required permissions, but returned 0 Pages. Either no Page was checked in the Facebook popup, this account does not have Full Control on a Page, or this external Facebook user needs a Meta App Tester/Admin role until Meta App Review (Advanced Access for pages_show_list) is approved.`
+            `Meta authorized Facebook account${who} with required permissions, but returned 0 Pages.${selectedHint}`
         );
     }
     const expiresIn = Number(tokenDetails.expires_in || 0);
