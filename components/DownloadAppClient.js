@@ -24,12 +24,17 @@ import {
 } from "lucide-react";
 import { OrvaCosmicGlacierBackdrop } from "./OrvaCosmicGlacierBackdrop";
 
+const PLAY_STORE_URL = String(process.env.NEXT_PUBLIC_PLAY_STORE_URL || "").trim();
+const DIRECT_APK_URL = String(process.env.NEXT_PUBLIC_ANDROID_APK_URL || "").trim();
+
 function detectClientEnv() {
     if (typeof window === "undefined") {
         return {
             os: "desktop",
             isStandalone: false,
             isInAppBrowser: false,
+            isOemAndroidBrowser: false,
+            browserLabel: "",
             isIosNonSafari: false,
         };
     }
@@ -48,10 +53,31 @@ function detectClientEnv() {
         /FBAN|FBAV|FB_IAB|Instagram|WhatsApp|LinkedInApp|Line\/|Twitter|Snapchat/i.test(ua);
     const isIosNonSafari = isIos && /CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
 
+    let browserLabel = "";
+    if (/HeyTapBrowser|OppoBrowser/i.test(ua)) {
+        browserLabel = "Oppo / Realme Browser";
+    } else if (/VivoBrowser/i.test(ua)) {
+        browserLabel = "Vivo Browser";
+    } else if (/MiuiBrowser|XiaoMi\/MiuiBrowser/i.test(ua)) {
+        browserLabel = "Mi Browser";
+    } else if (/UCBrowser/i.test(ua)) {
+        browserLabel = "UC Browser";
+    } else if (/SamsungBrowser/i.test(ua)) {
+        browserLabel = "Samsung Internet";
+    } else if (/OPR\/|Opera|OPT\//i.test(ua)) {
+        browserLabel = "Opera Browser";
+    } else if (/PHX\/|DuckDuckGo/i.test(ua)) {
+        browserLabel = "Built-in Browser";
+    }
+
+    const isOemAndroidBrowser = Boolean(isAndroid && browserLabel);
+
     return {
         os: isIos ? "ios" : isAndroid ? "android" : "desktop",
         isStandalone,
         isInAppBrowser,
+        isOemAndroidBrowser,
+        browserLabel,
         isIosNonSafari,
     };
 }
@@ -84,6 +110,8 @@ export function DownloadAppClient() {
         os: "desktop",
         isStandalone: false,
         isInAppBrowser: false,
+        isOemAndroidBrowser: false,
+        browserLabel: "",
         isIosNonSafari: false,
     });
     const [installEvent, setInstallEvent] = useState(null);
@@ -147,7 +175,8 @@ export function DownloadAppClient() {
             typeof window !== "undefined"
                 ? `${window.location.host}/download`
                 : "www.orva.digital/download";
-        window.location.href = `intent://${hostPath}#Intent;scheme=https;package=com.android.chrome;end`;
+        const fallbackUrl = encodeURIComponent(`https://${hostPath}`);
+        window.location.href = `intent://${hostPath}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${fallbackUrl};end`;
     }
 
     async function handleInstantInstall() {
@@ -239,7 +268,17 @@ export function DownloadAppClient() {
                         </div>
                     ) : (
                         <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
-                            {isAndroid || installEvent ? (
+                            {isAndroid && PLAY_STORE_URL ? (
+                                <a
+                                    href={PLAY_STORE_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-liquid min-h-12 px-7 text-base"
+                                >
+                                    <Download className="h-4 w-4" />
+                                    Get ORVA on Google Play
+                                </a>
+                            ) : isAndroid || installEvent ? (
                                 <button
                                     type="button"
                                     onClick={handleInstantInstall}
@@ -248,6 +287,17 @@ export function DownloadAppClient() {
                                     <Download className="h-4 w-4" />
                                     Install ORVA App Now
                                 </button>
+                            ) : null}
+
+                            {isAndroid && DIRECT_APK_URL ? (
+                                <a
+                                    href={DIRECT_APK_URL}
+                                    download="ORVA-Android.apk"
+                                    className="inline-flex min-h-12 items-center gap-2 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-5 text-sm font-bold text-emerald-100 transition hover:bg-emerald-500/30"
+                                >
+                                    <Download className="h-4 w-4" />
+                                    Download Direct APK
+                                </a>
                             ) : null}
 
                             {isIos ? (
@@ -287,8 +337,8 @@ export function DownloadAppClient() {
                 </div>
             </section>
 
-            {/* In-App Browser Warning for Android users clicking from WhatsApp/Instagram/Facebook */}
-            {isAndroid && env.isInAppBrowser && !installed ? (
+            {/* In-App OR Oppo/Vivo/Redmi/Mi OEM Browser Warning for Android users */}
+            {isAndroid && (env.isInAppBrowser || env.isOemAndroidBrowser) && !installed ? (
                 <section className="mx-auto -mt-6 max-w-4xl px-4 sm:px-6">
                     <div className="rounded-3xl border-2 border-emerald-400/80 bg-emerald-50 p-5 text-emerald-950 shadow-xl sm:p-6">
                         <div className="flex items-start gap-3.5">
@@ -300,7 +350,15 @@ export function DownloadAppClient() {
                                     Open in Google Chrome to Install ORVA
                                 </h2>
                                 <p className="mt-1 text-sm leading-6 text-emerald-900">
-                                    You opened this link inside WhatsApp, Instagram, or Facebook. Android only allows installing apps from <strong>Google Chrome</strong>. Tap the button below (or tap <strong>⋮ → Open in Chrome</strong>).
+                                    {env.isOemAndroidBrowser ? (
+                                        <>
+                                            You opened this page in <strong>{env.browserLabel}</strong>. Built-in Oppo, Vivo, Redmi, and Samsung browsers often block one-tap app installs. Tap below to open in <strong>Google Chrome</strong> for instant installation.
+                                        </>
+                                    ) : (
+                                        <>
+                                            You opened this link inside WhatsApp, Instagram, or Facebook. Android only allows installing apps from <strong>Google Chrome</strong>. Tap the button below (or tap <strong>⋮ → Open in Chrome</strong>).
+                                        </>
+                                    )}
                                 </p>
                                 <div className="mt-3 flex flex-wrap items-center gap-2.5">
                                     <button
@@ -538,16 +596,16 @@ export function DownloadAppClient() {
                         </div>
 
                         <div className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
-                                    Google Play Store
+                                    Works on All Android Brands
                                 </span>
                                 <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
-                                    Package ID: digital.orva.app
+                                    Android 7.0 – 16 · digital.orva.app
                                 </span>
                             </div>
                             <p className="mt-1.5 text-xs leading-5 text-[var(--mid)]">
-                                ORVA’s official Android Play Store app is packaged and launching on Google Play. You can use the instant install above right away with 100% identical features.
+                                Compatible with <strong>OnePlus, Oppo, Vivo, Redmi, Realme, Poco, Motorola &amp; Samsung</strong>. On Oppo, Vivo, or Redmi phones, make sure you open this link in <strong>Google Chrome</strong> (not the built-in Oppo/Vivo/Mi Browser) and tap <strong>Allow</strong> if asked for Home Screen shortcut permission.
                             </p>
                         </div>
                     </div>
@@ -612,9 +670,13 @@ export function DownloadAppClient() {
                             </button>
                         </div>
 
-                        {isAndroid && env.isInAppBrowser ? (
+                        {isAndroid && (env.isInAppBrowser || env.isOemAndroidBrowser) ? (
                             <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs leading-5 text-amber-950">
-                                <p className="font-bold">You’re inside WhatsApp / Instagram browser</p>
+                                <p className="font-bold">
+                                    {env.isOemAndroidBrowser
+                                        ? `You’re using ${env.browserLabel}`
+                                        : "You’re inside WhatsApp / Instagram browser"}
+                                </p>
                                 <p className="mt-1">Tap below to switch to Google Chrome, then tap <strong>Install</strong>:</p>
                                 <button
                                     type="button"
@@ -631,19 +693,19 @@ export function DownloadAppClient() {
                             <li className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">1</span>
                                 <span>
-                                    Open <strong>orva.digital/download</strong> in <strong>Google Chrome</strong> (if you’re in another browser, tap <strong>Copy Link</strong> below).
+                                    Open <strong>orva.digital/download</strong> in <strong>Google Chrome</strong> (not Oppo, Vivo, or Mi Browser).
                                 </span>
                             </li>
                             <li className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">2</span>
                                 <span>
-                                    Tap the <strong>⋮ three dots</strong> at the top-right corner of Chrome and tap <strong>“Install app”</strong> or <strong>“Add to Home screen”</strong>.
+                                    Tap the <strong>⋮ three dots</strong> at top-right of Chrome → tap <strong>“Install app”</strong> or <strong>“Add to Home screen”</strong>.
                                 </span>
                             </li>
                             <li className="flex items-start gap-2.5 rounded-2xl bg-slate-50 p-3">
                                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-xs font-bold text-white">3</span>
                                 <span>
-                                    Tap <strong>Install</strong> — the ORVA icon appears immediately on your phone Home Screen!
+                                    Tap <strong>Install</strong> (on Oppo / Vivo / Redmi, if a permission popup asks <em>“Allow Chrome to add Home screen shortcuts”</em>, tap <strong>Allow</strong>).
                                 </span>
                             </li>
                         </ol>

@@ -4,6 +4,7 @@
   "webDir": "capacitor-web",
   "server": {
     "url": "https://www.orva.digital/dashboard",
+    "errorPath": "index.html",
     "cleartext": false,
     "androidScheme": "https",
     "iosScheme": "https",
@@ -12,9 +13,12 @@
       "*.orva.digital",
       "*.supabase.co",
       "accounts.google.com",
-      "www.facebook.com",
-      "m.facebook.com",
-      "www.instagram.com"
+      "*.facebook.com",
+      "*.instagram.com",
+      "*.fbcdn.net",
+      "*.razorpay.com",
+      "api.razorpay.com",
+      "checkout.razorpay.com"
     ]
   },
   "android": {

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>ORVA</title>
   <style>
+    * { box-sizing: border-box; }
     html, body {
       margin: 0;
       padding: 0;
@@ -15,14 +16,17 @@
       display: flex;
       align-items: center;
       justify-content: center;
+      padding: 20px;
     }
     .card {
-      max-width: 340px;
+      width: 100%;
+      max-width: 360px;
       text-align: center;
-      padding: 28px 24px;
+      padding: 30px 24px;
       border-radius: 24px;
       background: rgba(255, 255, 255, 0.06);
       border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
     }
     .badge {
       width: 64px;
@@ -33,29 +37,65 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 28px;
+      font-size: 26px;
       font-weight: 800;
+      color: #ffffff;
     }
-    h1 { font-size: 20px; margin: 0 0 8px; }
-    p { font-size: 14px; line-height: 1.5; color: rgba(255, 255, 255, 0.72); margin: 0 0 20px; }
+    h1 { font-size: 20px; margin: 0 0 8px; font-weight: 800; }
+    p { font-size: 14px; line-height: 1.55; color: rgba(255, 255, 255, 0.78); margin: 0 0 20px; }
+    .status {
+      font-size: 12px;
+      color: #93c5fd;
+      margin: 0 0 18px;
+      min-height: 18px;
+    }
     button {
+      width: 100%;
       background: #2563eb;
       color: #fff;
       border: none;
       border-radius: 999px;
-      padding: 12px 24px;
+      padding: 13px 24px;
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
     }
+    button:active { opacity: 0.85; }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="badge">α</div>
+    <div class="badge">ORVA</div>
     <h1>Connecting to ORVA…</h1>
-    <p>Please check your internet connection if ORVA does not open automatically.</p>
-    <button onclick="window.location.href='https://www.orva.digital/dashboard'">Retry Connection</button>
+    <p>Slow or offline internet detected. As soon as your connection returns, ORVA will open automatically.</p>
+    <div id="status" class="status">Checking connection…</div>
+    <button id="retryBtn" type="button" onclick="retryNow()">Retry Connection</button>
   </div>
+  <script>
+    var TARGET_URL = "https://www.orva.digital/dashboard";
+    var statusEl = document.getElementById("status");
+    var retryBtn = document.getElementById("retryBtn");
+
+    function retryNow() {
+      if (statusEl) statusEl.textContent = "Reconnecting to ORVA…";
+      if (retryBtn) retryBtn.disabled = true;
+      window.location.replace(TARGET_URL);
+      setTimeout(function () {
+        if (retryBtn) retryBtn.disabled = false;
+        if (statusEl) statusEl.textContent = "Still offline — tap Retry once mobile data or Wi-Fi is on.";
+      }, 6000);
+    }
+
+    window.addEventListener("online", function () {
+      if (statusEl) statusEl.textContent = "Internet restored! Opening ORVA…";
+      setTimeout(retryNow, 400);
+    });
+
+    if (navigator.onLine) {
+      if (statusEl) statusEl.textContent = "Network detected — tap Retry to reload ORVA.";
+    } else {
+      if (statusEl) statusEl.textContent = "No internet connection right now.";
+    }
+  </script>
 </body>
 </html>
