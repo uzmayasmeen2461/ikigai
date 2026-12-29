@@ -339,35 +339,61 @@ export async function renderPamphletToDataUrl(pamphlet, brand = {}, themeId = "v
 
     // Vertical divider
     ctx.fillStyle = "#cbd5e1";
-    ctx.fillRect(216, 1184, 3, 124);
+    ctx.fillRect(216, 1180, 3, 130);
 
-    // Contact Details
-    const textX = 248;
+    // Client Business Contact Details (Main Highlight!)
+    const textX = 246;
+    const businessName = String(brand.shopName || "").trim() || "Your Business Name";
+    const contactName = String(brand.contactName || "").trim();
+    const phoneText = String(brand.whatsapp || brand.phone || "").trim();
+    const websiteText = String(brand.website || "").trim().replace(/^https?:\/\//i, "");
+    const addrText = [brand.address, brand.city].filter(Boolean).join(", ");
+
     ctx.textAlign = "left";
     ctx.fillStyle = theme.headerTop;
     ctx.font = "900 40px Inter, Arial, sans-serif";
-    ctx.fillText(String(brand.shopName || "Your Business Name").slice(0, 34), textX, 1218);
+    const bNameLines = wrapLines(ctx, businessName, W - textX - 40, 1);
+    ctx.fillText(bNameLines[0] || businessName, textX, 1212);
 
-    if (brand.contactName) {
+    let lineY = 1244;
+    if (contactName) {
         ctx.fillStyle = "#334155";
-        ctx.font = "700 24px Inter, Arial, sans-serif";
-        ctx.fillText(String(brand.contactName).slice(0, 44), textX, 1252);
+        ctx.font = "700 22px Inter, Arial, sans-serif";
+        ctx.fillText(contactName.slice(0, 44), textX, lineY);
+        lineY += 31;
     }
 
-    const phoneText = brand.whatsapp || brand.phone || "";
-    if (phoneText) {
+    if (phoneText || websiteText) {
+        const contactParts = [
+            phoneText ? `📞 ${phoneText}` : "",
+            websiteText ? `🌐 ${websiteText}` : "",
+        ].filter(Boolean).join("   ·   ");
         ctx.fillStyle = "#0f172a";
-        ctx.font = "800 28px Inter, Arial, sans-serif";
-        ctx.fillText(`📞  ${phoneText}`, textX, 1290);
+        ctx.font = "800 24px Inter, Arial, sans-serif";
+        const cLines = wrapLines(ctx, contactParts, W - textX - 36, 1);
+        ctx.fillText(cLines[0] || contactParts, textX, lineY);
+        lineY += 30;
+    } else {
+        ctx.fillStyle = "#64748b";
+        ctx.font = "700 22px Inter, Arial, sans-serif";
+        ctx.fillText("📞 Add your WhatsApp / Website in Edit Text", textX, lineY);
+        lineY += 30;
     }
 
-    const addrText = [brand.address, brand.city].filter(Boolean).join(", ");
     if (addrText) {
         ctx.fillStyle = "#475569";
-        ctx.font = "600 22px Inter, Arial, sans-serif";
-        const addrLines = wrapLines(ctx, `📍 ${addrText}`, W - textX - 40, 1);
-        ctx.fillText(addrLines[0] || "", textX, 1322);
+        ctx.font = "600 21px Inter, Arial, sans-serif";
+        const addrLines = wrapLines(ctx, `📍 ${addrText}`, W - textX - 180, 1);
+        ctx.fillText(addrLines[0] || "", textX, Math.min(1322, lineY));
     }
+
+    // Small tasteful corner watermark: @OrvaSoftware
+    ctx.save();
+    ctx.textAlign = "right";
+    ctx.fillStyle = "rgba(100, 116, 139, 0.72)";
+    ctx.font = "700 16px Inter, Arial, sans-serif";
+    ctx.fillText("@OrvaSoftware", W - 26, H - 22);
+    ctx.restore();
 
     return canvas.toDataURL("image/png");
 }
@@ -604,26 +630,44 @@ export async function renderExplainerReelBlob(reel, brand = {}, themeId = "vibra
             ctx.restore();
         }
 
-        // Extra CTA Contact Card on Final Scene
+        // Extra CTA Contact Card on Final Scene — Always highlights the CLIENT's business, never ORVA!
+        const clientName = String(brand.shopName || "").trim();
+        const clientPhone = String(brand.whatsapp || brand.phone || "").trim();
+        const clientWebsite = String(brand.website || "").trim().replace(/^https?:\/\//i, "");
+
         if (sc.role === "cta") {
-            const ctaY = 868;
+            const ctaY = 852;
+            const hasSubLine = Boolean((clientName && clientPhone) || clientWebsite);
+            const ctaH = hasSubLine ? 150 : 126;
             ctx.save();
-            roundRectPath(ctx, 64, ctaY, W - 128, 128, 28);
-            ctx.fillStyle = "rgba(15,23,42,0.88)";
-            ctx.strokeStyle = "rgba(125,211,252,0.55)";
+            roundRectPath(ctx, 56, ctaY, W - 112, ctaH, 28);
+            ctx.fillStyle = "rgba(15,23,42,0.90)";
+            ctx.strokeStyle = "rgba(125,211,252,0.58)";
             ctx.lineWidth = 2.5;
             ctx.fill();
             ctx.stroke();
 
             ctx.textAlign = "center";
             ctx.fillStyle = "#38bdf8";
-            ctx.font = "800 22px Inter, Arial, sans-serif";
-            ctx.fillText(String(sc.ctaBadge || "DM / WHATSAPP TODAY").toUpperCase(), W / 2, ctaY + 42);
+            ctx.font = "800 20px Inter, Arial, sans-serif";
+            ctx.fillText(String(sc.ctaBadge || "DM / WHATSAPP TODAY").toUpperCase(), W / 2, ctaY + 38);
 
+            // Primary highlight: Client Business Name (or phone if no business name)
             ctx.fillStyle = "#ffffff";
             ctx.font = "900 32px Inter, Arial, sans-serif";
-            const contactLine = brand.whatsapp || brand.phone || brand.shopName || "DM to Get Started";
-            ctx.fillText(String(contactLine).slice(0, 30), W / 2, ctaY + 90);
+            const primaryLine = clientName || clientPhone || "DM Us to Get Started";
+            ctx.fillText(String(primaryLine).slice(0, 28), W / 2, ctaY + 84);
+
+            // Secondary contact line: Client Phone &/or Website
+            if (hasSubLine) {
+                const subContact = [
+                    clientName && clientPhone ? `📞 ${clientPhone}` : "",
+                    clientWebsite ? `🌐 ${clientWebsite}` : "",
+                ].filter(Boolean).join("  ·  ");
+                ctx.fillStyle = "#e2e8f0";
+                ctx.font = "700 22px Inter, Arial, sans-serif";
+                ctx.fillText(subContact.slice(0, 42), W / 2, ctaY + 124);
+            }
             ctx.restore();
         }
 
@@ -646,13 +690,28 @@ export async function renderExplainerReelBlob(reel, brand = {}, themeId = "vibra
             ctx.restore();
         }
 
-        // Persistent Brand Attribution Tag at Bottom
+        // Client Business Highlight at Bottom Center
+        if (clientName || clientPhone) {
+            ctx.save();
+            ctx.textAlign = "center";
+            ctx.fillStyle = "rgba(255,255,255,0.95)";
+            ctx.font = "800 22px Inter, Arial, sans-serif";
+            const bottomBrand = clientName
+                ? `${clientName}${clientPhone ? ` · ${clientPhone}` : ""}`
+                : clientPhone;
+            ctx.fillText(bottomBrand.slice(0, 40), W / 2, H - 56);
+            ctx.restore();
+        }
+
+        // Small subtle corner watermark: @OrvaSoftware (top-right corner, never confuses CTA!)
         ctx.save();
+        roundRectPath(ctx, W - 178, 28, 152, 32, 16);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.42)";
+        ctx.fill();
         ctx.textAlign = "center";
-        ctx.fillStyle = "rgba(255,255,255,0.92)";
-        ctx.font = "700 21px Inter, Arial, sans-serif";
-        const handleText = brand.shopName ? `@${brand.shopName.replace(/\s+/g, "").toLowerCase()}` : "Powered by ORVA";
-        ctx.fillText(handleText, W / 2, H - 52);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.font = "700 15px Inter, Arial, sans-serif";
+        ctx.fillText("@OrvaSoftware", W - 102, 49);
         ctx.restore();
     };
 

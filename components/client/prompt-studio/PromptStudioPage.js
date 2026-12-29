@@ -28,6 +28,15 @@ import { DashboardShell } from "../../DashboardShell";
 import { FeedbackMessage } from "../../DashboardUI";
 import { PROMPT_THEMES, renderExplainerReelBlob, renderPamphletToDataUrl } from "./promptRenderers";
 
+const VOICE_OPTIONS = [
+    { id: "sage", label: "Calm & Pleasant", tag: "Female · Recommended" },
+    { id: "shimmer", label: "Soft & Warm", tag: "Female" },
+    { id: "nova", label: "Friendly & Clear", tag: "Female" },
+    { id: "alloy", label: "Smooth & Neutral", tag: "Balanced" },
+    { id: "echo", label: "Calm & Gentle", tag: "Male" },
+    { id: "onyx", label: "Deep & Warm", tag: "Male" },
+];
+
 const EXAMPLE_PROMPTS = [
     "Fitness & weight-loss coach — morning workouts, personalized diet plan, 10-day weight loss challenge",
     "Dental & smile care clinic — painless root canal, teeth whitening, free checkup camp this week",
@@ -60,6 +69,7 @@ export function PromptStudioPage() {
         contactName: "",
         whatsapp: "",
         phone: "",
+        website: "",
         address: "",
         city: "",
         category: "",
@@ -70,6 +80,7 @@ export function PromptStudioPage() {
     const [plan, setPlan] = useState(null);
     const [outputType, setOutputType] = useState("both"); // "both" | "pamphlet" | "reel"
     const [language, setLanguage] = useState("Hinglish"); // "Hinglish" | "English" | "Hindi"
+    const [voice, setVoice] = useState("sage"); // Calm & pleasant default voice
     const [themeId, setThemeId] = useState("vibrant_green");
     const [offerText, setOfferText] = useState("");
     const [includeVoiceover, setIncludeVoiceover] = useState(true);
@@ -118,12 +129,17 @@ export function PromptStudioPage() {
                     const data = await sfRes.json().catch(() => ({}));
                     if (data?.storefront) {
                         const sf = data.storefront;
+                        const cleanName = /^(orva partner store|orva software)$/i.test(String(sf.shopName || "").trim())
+                            ? ""
+                            : sf.shopName || "";
+                        const shopWebsite = sf.slug ? `orva.digital/shop/${sf.slug}` : "";
                         setBrand((prev) => ({
                             ...prev,
-                            shopName: sf.shopName === "ORVA Partner Store" ? "" : sf.shopName || "",
+                            shopName: cleanName,
                             contactName: sf.contactName || "",
                             whatsapp: sf.whatsapp || "",
                             phone: sf.phone || "",
+                            website: sf.website || shopWebsite,
                             address: sf.address || "",
                             city: sf.city || "",
                             category: sf.category || "",
@@ -215,6 +231,7 @@ export function PromptStudioPage() {
                     prompt: prompt.trim(),
                     outputType,
                     language,
+                    voice,
                     theme: themeId,
                     offer: offerText,
                     answers,
@@ -755,9 +772,48 @@ export function PromptStudioPage() {
                             {/* Offer Hook + Brand Footer Info */}
                             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
                                 <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent)]">
-                                    Branding Shown on Your Pamphlet &amp; Reel
+                                    Your Business Details (Highlighted on Flyer &amp; Reel CTA)
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-[var(--mid)]">
+                                    Your business name, WhatsApp number, and website will be prominently shown so customers contact YOU directly.
                                 </p>
                                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label className="field-label text-[11px]">Your Business / Brand Name *</label>
+                                        <input
+                                            className="form-field py-2 text-xs"
+                                            value={brand.shopName}
+                                            onChange={(e) => setBrand((p) => ({ ...p, shopName: e.target.value }))}
+                                            placeholder="e.g. WAKE2FIT Wellness / Roshan Libas"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="field-label text-[11px]">WhatsApp / Phone Number *</label>
+                                        <input
+                                            className="form-field py-2 text-xs"
+                                            value={brand.whatsapp || brand.phone}
+                                            onChange={(e) => setBrand((p) => ({ ...p, whatsapp: e.target.value, phone: e.target.value }))}
+                                            placeholder="+91 98765 43210"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="field-label text-[11px]">Owner / Coach Name (Optional)</label>
+                                        <input
+                                            className="form-field py-2 text-xs"
+                                            value={brand.contactName}
+                                            onChange={(e) => setBrand((p) => ({ ...p, contactName: e.target.value }))}
+                                            placeholder="e.g. Deeptilata Bhoi · Senior Coach"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="field-label text-[11px]">Website / Shop Link (Optional)</label>
+                                        <input
+                                            className="form-field py-2 text-xs"
+                                            value={brand.website}
+                                            onChange={(e) => setBrand((p) => ({ ...p, website: e.target.value }))}
+                                            placeholder="e.g. www.yourbusiness.com"
+                                        />
+                                    </div>
                                     <div>
                                         <label className="field-label text-[11px]">Offer / Highlight Banner</label>
                                         <input
@@ -768,33 +824,6 @@ export function PromptStudioPage() {
                                         />
                                     </div>
                                     <div>
-                                        <label className="field-label text-[11px]">Business / Brand Name</label>
-                                        <input
-                                            className="form-field py-2 text-xs"
-                                            value={brand.shopName}
-                                            onChange={(e) => setBrand((p) => ({ ...p, shopName: e.target.value }))}
-                                            placeholder="e.g. WAKE2FIT Wellness"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="field-label text-[11px]">Owner / Coach Name</label>
-                                        <input
-                                            className="form-field py-2 text-xs"
-                                            value={brand.contactName}
-                                            onChange={(e) => setBrand((p) => ({ ...p, contactName: e.target.value }))}
-                                            placeholder="e.g. Deeptilata Bhoi · Senior Coach"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="field-label text-[11px]">Phone / WhatsApp Number</label>
-                                        <input
-                                            className="form-field py-2 text-xs"
-                                            value={brand.whatsapp || brand.phone}
-                                            onChange={(e) => setBrand((p) => ({ ...p, whatsapp: e.target.value, phone: e.target.value }))}
-                                            placeholder="+91 98765 43210"
-                                        />
-                                    </div>
-                                    <div className="sm:col-span-2">
                                         <label className="field-label text-[11px]">Shop / Clinic Address (Optional)</label>
                                         <input
                                             className="form-field py-2 text-xs"
@@ -829,6 +858,31 @@ export function PromptStudioPage() {
                                         </label>
                                     ) : null}
                                 </div>
+
+                                {outputType !== "pamphlet" && includeVoiceover ? (
+                                    <div className="mt-3 border-t border-[var(--border)] pt-3">
+                                        <label className="field-label text-[11px]">Choose Voiceover Style</label>
+                                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                                            {VOICE_OPTIONS.map((v) => (
+                                                <button
+                                                    key={v.id}
+                                                    type="button"
+                                                    onClick={() => setVoice(v.id)}
+                                                    className={`cursor-pointer rounded-xl border px-2.5 py-2 text-left transition ${
+                                                        voice === v.id
+                                                            ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm"
+                                                            : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)] hover:border-blue-300"
+                                                    }`}
+                                                >
+                                                    <span className="block text-xs font-extrabold">{v.label}</span>
+                                                    <span className={`block text-[10px] ${voice === v.id ? "text-blue-100" : "text-[var(--mid)]"}`}>
+                                                        {v.tag}
+                                                    </span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ) : null}
                             </div>
 
                             {/* Proposed 5-Scene Reel Preview */}
@@ -959,6 +1013,32 @@ export function PromptStudioPage() {
                                                 onChange={(e) => setPamphletData((p) => ({ ...p, offerBanner: e.target.value }))}
                                                 placeholder="Offer Ribbon"
                                             />
+                                            <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                                <input
+                                                    className="form-field py-1.5 text-xs"
+                                                    value={brand.shopName}
+                                                    onChange={(e) => setBrand((p) => ({ ...p, shopName: e.target.value }))}
+                                                    placeholder="Business Name"
+                                                />
+                                                <input
+                                                    className="form-field py-1.5 text-xs"
+                                                    value={brand.whatsapp || brand.phone}
+                                                    onChange={(e) => setBrand((p) => ({ ...p, whatsapp: e.target.value, phone: e.target.value }))}
+                                                    placeholder="WhatsApp / Phone"
+                                                />
+                                                <input
+                                                    className="form-field py-1.5 text-xs"
+                                                    value={brand.website}
+                                                    onChange={(e) => setBrand((p) => ({ ...p, website: e.target.value }))}
+                                                    placeholder="Website (Optional)"
+                                                />
+                                                <input
+                                                    className="form-field py-1.5 text-xs"
+                                                    value={brand.address}
+                                                    onChange={(e) => setBrand((p) => ({ ...p, address: e.target.value }))}
+                                                    placeholder="Address (Optional)"
+                                                />
+                                            </div>
                                             <div className="flex flex-wrap gap-1.5 pt-1">
                                                 {Object.values(PROMPT_THEMES).map((th) => (
                                                     <button

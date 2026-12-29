@@ -55,16 +55,19 @@ async function generateVectorArt(prompt) {
     return "";
 }
 
-async function generateSceneVoiceover(text, language = "Hinglish", voice = "coral") {
+const ALLOWED_VOICES = new Set(["sage", "shimmer", "nova", "alloy", "echo", "onyx"]);
+
+async function generateSceneVoiceover(text, language = "Hinglish", voice = "sage") {
     const clean = String(text || "").trim();
     if (!clean) return "";
+    const safeVoice = ALLOWED_VOICES.has(String(voice || "").toLowerCase()) ? String(voice).toLowerCase() : "sage";
 
     const instructions =
         language === "Hindi"
-            ? "Speak in crisp, energetic, warm Indian Hindi commercial explainer style at a natural brisk pace."
+            ? "Speak in a calm, warm, pleasant, soothing Indian Hindi voice at a relaxed, clear, natural conversational pace — gentle and enjoyable to listen to."
             : language === "Hinglish"
-                ? "Speak in energetic, friendly Indian Hinglish (natural mix of Hindi and English) like a viral Instagram explainer reel."
-                : "Speak in crisp, upbeat, friendly commercial explainer English at a lively social-media pace.";
+                ? "Speak in a calm, warm, pleasant Indian Hinglish voice (smooth natural mix of Hindi and English) at a clear, unhurried, friendly pace — never rushed or shouting."
+                : "Speak in a calm, warm, pleasant, refined presenter voice at a smooth, relaxed, crystal-clear conversational pace — gentle and trustworthy.";
 
     const res = await fetch("https://api.openai.com/v1/audio/speech", {
         method: "POST",
@@ -74,7 +77,7 @@ async function generateSceneVoiceover(text, language = "Hinglish", voice = "cora
         },
         body: JSON.stringify({
             model: "gpt-4o-mini-tts",
-            voice,
+            voice: safeVoice,
             input: clean,
             instructions,
             response_format: "mp3",
@@ -100,6 +103,7 @@ export async function POST(request) {
     const prompt = String(body.prompt || "").trim();
     const outputType = ["both", "pamphlet", "reel"].includes(body.outputType) ? body.outputType : "both";
     const language = ["English", "Hinglish", "Hindi"].includes(body.language) ? body.language : "Hinglish";
+    const voice = ALLOWED_VOICES.has(String(body.voice || "").toLowerCase()) ? String(body.voice).toLowerCase() : "sage";
     const theme = String(body.theme || "vibrant_green");
     const offer = String(body.offer || "").trim();
     const answers = body.answers || {};
@@ -199,15 +203,15 @@ Return STRICT JSON with this schema:
         "headlineAccent": "JOURNEY",
         "watermark": "NOW",
         "ctaBadge": "DM / WhatsApp Today",
-        "subtitle": "Short inviting CTA sentence",
-        "narration": "1 crisp spoken call-to-action mentioning contacting or visiting us today (~4 seconds)",
+        "subtitle": "Short inviting CTA sentence mentioning the client's business (NEVER say ORVA)",
+        "narration": "1 calm, inviting spoken call-to-action mentioning the client's Business Name (never ORVA Software) and inviting viewers to DM or WhatsApp today (~4 seconds)",
         "illustrationPrompt": "Clean 2D flat vector celebrating happy confident result with glowing stars (NO TEXT)"
       }
     ]
   },
-  "socialCaption": "Complete SEO-optimized Instagram & Facebook caption with 7 targeted hashtags and a clear DM/WhatsApp CTA."
+  "socialCaption": "Complete SEO-optimized Instagram & Facebook caption promoting ONLY the client's business with 7 targeted hashtags and a clear DM/WhatsApp CTA."
 }
-Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mobile screen!`;
+Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mobile screen! NEVER promote ORVA Software in the narration, CTA, or caption — promote ONLY the client's business!`;
 
     const userContext = [
         `Idea / Prompt: ${prompt}`,
@@ -216,10 +220,11 @@ Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mo
         `Theme: ${theme}`,
         offer ? `Special Offer / Hook: ${offer}` : "",
         Object.keys(answers).length ? `User Clarification Answers: ${JSON.stringify(answers)}` : "",
-        businessInfo.shopName ? `Business Name: ${businessInfo.shopName}` : "",
+        businessInfo.shopName ? `Client Business Name: ${businessInfo.shopName}` : "",
         businessInfo.contactName ? `Owner / Coach Name: ${businessInfo.contactName}` : "",
-        businessInfo.whatsapp || businessInfo.phone ? `Phone / WhatsApp: ${businessInfo.whatsapp || businessInfo.phone}` : "",
-        businessInfo.address || businessInfo.city ? `Location: ${[businessInfo.address, businessInfo.city].filter(Boolean).join(", ")}` : "",
+        businessInfo.whatsapp || businessInfo.phone ? `Client Phone / WhatsApp: ${businessInfo.whatsapp || businessInfo.phone}` : "",
+        businessInfo.website ? `Client Website: ${businessInfo.website}` : "",
+        businessInfo.address || businessInfo.city ? `Client Location: ${[businessInfo.address, businessInfo.city].filter(Boolean).join(", ")}` : "",
     ].filter(Boolean).join("\n");
 
     const scriptRes = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -287,7 +292,7 @@ Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mo
 
             if (includeVoiceover && sc.narration) {
                 tasks.push(
-                    generateSceneVoiceover(sc.narration, language, "coral").then((audioUrl) => {
+                    generateSceneVoiceover(sc.narration, language, voice).then((audioUrl) => {
                         reelSceneAudios[idx] = audioUrl;
                     })
                 );
