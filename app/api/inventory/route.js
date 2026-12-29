@@ -8,6 +8,7 @@ import {
 } from "../../lib/inventory";
 import { insertUpdateTasks, tasksForNewProduct } from "../../lib/updateTasks";
 import { runDynamicProductSync } from "../../lib/dynamicProductSync";
+import { requireActiveSubscription } from "../../lib/onboarding";
 import { publicProductImageFields } from "../../lib/productImageStorage";
 
 function jsonError(error, fallback = "Something went wrong.", status = 500) {
@@ -106,6 +107,13 @@ export async function POST(request) {
         const role = await getRole(userSupabase, user.id);
         if (role === "partner") {
             return jsonError("Partners can only update inventory from assigned tasks.", "Not allowed.", 403);
+        }
+
+        if (role === "client") {
+            const access = await requireActiveSubscription(user.id);
+            if (!access.ok) {
+                return jsonError(access.error || "Your 7-day free trial has ended.", "Trial ended.", access.status || 402);
+            }
         }
 
         let body = {};

@@ -380,263 +380,189 @@ export function AuthExperience({ mode = "login", unified = false }) {
     };
 
     return (
-        <main className="gradient-page min-h-[calc(100vh-80px)] px-6 py-10 md:py-16">
-            <section className="mx-auto grid max-w-[1440px] overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white/70 shadow-2xl shadow-blue-100/50 backdrop-blur-2xl lg:grid-cols-[1.02fr_0.98fr]">
-                <div className="auth-brand-panel relative m-3 overflow-hidden p-8 text-white md:p-12">
-                    <div className="liquid-orb pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-blue-500/25 blur-3xl" />
-                    <div className="liquid-orb-delayed pointer-events-none absolute bottom-0 right-0 h-96 w-96 translate-x-28 translate-y-28 rounded-full bg-sky-400/20 blur-3xl" />
-                    <div className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-blue-300/50 to-transparent" />
-
-                    <div className="relative">
-                        <div className="inline-flex items-center gap-2 rounded-full border border-blue-300/30 bg-white/10 px-4 py-2 text-xs font-semibold uppercase tracking-[0.16em] text-blue-200 backdrop-blur-md">
-                            <Sparkles className="h-3.5 w-3.5" />
-                            Start with ORVA
-                        </div>
-
-                        <h1 className="mt-7 max-w-2xl text-4xl font-bold leading-tight tracking-[-0.04em] md:text-5xl">
-                            Your business &amp; specialist hub, simplified.
-                        </h1>
-                        <p className="mt-4 max-w-xl text-base leading-7 text-slate-300">
-                            Sign in once — ORVA routes Business Owners straight to their product &amp; social dashboard, and ORVA Workers to their specialist workspace.
-                        </p>
-
-                        <div className="mt-9 grid gap-3.5 sm:grid-cols-3">
-                            {trustPoints.map((point) => (
-                                <div key={point} className="rounded-2xl border border-white/12 bg-white/[0.08] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl">
-                                    <ShieldCheck className="mb-2.5 h-5 w-5 text-sky-300" />
-                                    <p className="text-sm font-semibold leading-5 text-white">{point}</p>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="mt-8 rounded-3xl border border-white/12 bg-white/[0.08] p-5 shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] backdrop-blur-xl">
-                            <p className="text-xs font-bold uppercase tracking-[0.16em] text-sky-300">Two tailored workspaces</p>
-                            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                                <div>
-                                    <p className="font-semibold text-white">Business Owner</p>
-                                    <p className="mt-1 text-sm leading-6 text-slate-300">
-                                        Upload mobile photos, review AI inventory, and export to Instagram &amp; Facebook.
-                                    </p>
-                                </div>
-                                <div>
-                                    <p className="font-semibold text-white">ORVA Worker</p>
-                                    <p className="mt-1 text-sm leading-6 text-slate-300">
-                                        Complete assigned digital setup work, catalog tools, and send client updates.
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
+        <main className="gradient-page flex min-h-screen flex-col items-center justify-center px-4 py-8 sm:px-6">
+            <section className="w-full max-w-[420px] rounded-3xl border border-[var(--border)] bg-[var(--white)] p-6 shadow-xl shadow-slate-900/5 sm:p-8">
+                {/* Clean Native-App Brand Header */}
+                <div className="mb-6 flex flex-col items-center text-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src="/icons/orva-alpha-icon-192.png"
+                        alt="ORVA"
+                        className="h-14 w-14 rounded-2xl shadow-md shadow-blue-600/20"
+                    />
+                    <h1 className="mt-3.5 text-2xl font-bold tracking-[-0.03em] text-[var(--ink)]">
+                        {isSignup ? "Create ORVA Account" : "Sign in to ORVA"}
+                    </h1>
                 </div>
 
-                <div className="flex items-center justify-center p-6 md:p-10">
-                    <div className="w-full max-w-md">
-                        <div className="mb-7 grid grid-cols-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1 shadow-inner">
-                            <AuthModeToggle
-                                unified={unified}
-                                href="/login"
-                                active={!isSignup}
-                                onClick={() => {
-                                    setActiveMode("login");
-                                    setErrors({});
-                                    setMessage({ type: "", text: "" });
-                                }}
-                            >
-                                Login
-                            </AuthModeToggle>
-                            <AuthModeToggle
-                                unified={unified}
-                                href="/signup"
-                                active={isSignup}
-                                onClick={() => {
-                                    setActiveMode("signup");
-                                    setErrors({});
-                                    setMessage({ type: "", text: "" });
-                                }}
-                            >
-                                Sign Up
-                            </AuthModeToggle>
-                        </div>
+                {/* Simple Login / Sign Up Switcher */}
+                <div className="mb-6 grid grid-cols-2 rounded-full border border-[var(--border)] bg-[var(--surface)] p-1">
+                    <AuthModeToggle
+                        unified={unified}
+                        href="/login"
+                        active={!isSignup}
+                        onClick={() => {
+                            setActiveMode("login");
+                            setErrors({});
+                            setMessage({ type: "", text: "" });
+                        }}
+                    >
+                        Login
+                    </AuthModeToggle>
+                    <AuthModeToggle
+                        unified={unified}
+                        href="/signup"
+                        active={isSignup}
+                        onClick={() => {
+                            setActiveMode("signup");
+                            setErrors({});
+                            setMessage({ type: "", text: "" });
+                        }}
+                    >
+                        Sign Up
+                    </AuthModeToggle>
+                </div>
 
-                        <div className="mb-7">
-                            <p className="eyebrow">{isSignup ? "Create account" : "Welcome back"}</p>
-                            <h2 className="mt-4 text-3xl font-semibold tracking-[-0.04em] text-slate-950 md:text-4xl">
-                                {isSignup ? "Create your account" : "Login to ORVA"}
-                            </h2>
-                            <p className="mt-3 text-sm leading-6 text-slate-500">
-                                {isSignup
-                                    ? "Choose one option below, then continue."
-                                    : "Enter your email and password to continue."}
-                            </p>
-                        </div>
+                <form onSubmit={submit} className="space-y-4">
+                    {isSignup && (
+                        <div>
+                            <label className="mb-2 block text-xs font-bold uppercase tracking-wider text-[var(--mid)]">
+                                Account Type
+                            </label>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                {roleOptions.map((option) => {
+                                    const Icon = option.icon;
+                                    const selected = role === option.value;
+                                    const shortLabel = option.value === "client" ? "Business Owner" : "ORVA Worker";
 
-                        <form onSubmit={submit} className="space-y-5">
-                            {isSignup && (
-                                <div>
-                                    <label className="mb-3 block text-sm font-semibold text-slate-700">
-                                        Choose one option
-                                    </label>
-                                    <div className="grid gap-3">
-                                        {roleOptions.map((option) => {
-                                            const Icon = option.icon;
-                                            const selected = role === option.value;
-
-                                            return (
-                                                <button
-                                                    key={option.value}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setRole(option.value);
-                                                        setErrors((prev) => ({ ...prev, role: "" }));
-                                                    }}
-                                                    className={`group flex cursor-pointer items-center gap-4 rounded-2xl border p-4 text-left transition-all duration-200 ${
-                                                        selected
-                                                            ? "border-[var(--accent)] bg-[var(--accent-light)] text-[var(--ink)] shadow-[0_14px_30px_-12px_rgba(27,79,216,0.32)] ring-1 ring-[rgba(27,79,216,0.2)]"
-                                                            : "border-[var(--border)] bg-[var(--white)] text-[var(--ink3)] hover:-translate-y-0.5 hover:border-blue-300 hover:bg-[var(--surface)]"
-                                                    }`}
-                                                >
-                                                    <span
-                                                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl transition-transform duration-200 group-hover:scale-105 ${
-                                                            selected ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25" : "bg-[var(--surface)] text-[var(--mid)]"
-                                                        }`}
-                                                    >
-                                                        <Icon className="h-5 w-5" />
-                                                    </span>
-                                                    <span className="min-w-0 flex-1">
-                                                        <span className="block text-sm font-bold text-[var(--ink)]">{option.title}</span>
-                                                        <span className="mt-0.5 block text-xs leading-5 text-[var(--mid)]">
-                                                            {option.helper}
-                                                        </span>
-                                                    </span>
-                                                    <span
-                                                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
-                                                            selected ? "border-[var(--accent)] bg-[var(--accent)] text-white" : "border-[var(--border)]"
-                                                        }`}
-                                                    >
-                                                        {selected ? <CheckCircle2 className="h-3.5 w-3.5" /> : null}
-                                                    </span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                    {errors.role && <p className="mt-2 text-sm text-red-600">{errors.role}</p>}
-                                </div>
-                            )}
-
-                            <div>
-                                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                                    Email address
-                                </label>
-                                <div className="relative">
-                                    <Mail className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-                                    <input
-                                        type="email"
-                                        placeholder="you@example.com"
-                                        value={email}
-                                        onChange={(e) => {
-                                            setEmail(e.target.value);
-                                            setErrors((prev) => ({ ...prev, email: "" }));
-                                        }}
-                                        onBlur={() => setEmail((current) => normalizeEmail(current))}
-                                        className={`form-field pl-12 ${errors.email ? "border-red-300 focus:border-red-300 focus:ring-red-100" : ""}`}
-                                    />
-                                </div>
-                                {errors.email && <p className="mt-2 text-sm text-red-600">{errors.email}</p>}
+                                    return (
+                                        <button
+                                            key={option.value}
+                                            type="button"
+                                            onClick={() => {
+                                                setRole(option.value);
+                                                setErrors((prev) => ({ ...prev, role: "" }));
+                                            }}
+                                            className={`flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border p-3 text-center transition ${
+                                                selected
+                                                    ? "border-[var(--accent)] bg-[var(--accent-light)] text-[var(--ink)] ring-1 ring-[rgba(27,79,216,0.2)]"
+                                                    : "border-[var(--border)] bg-[var(--white)] text-[var(--mid)] hover:border-blue-300"
+                                            }`}
+                                        >
+                                            <span
+                                                className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                                                    selected ? "bg-[var(--accent)] text-white" : "bg-[var(--surface)] text-[var(--mid)]"
+                                                }`}
+                                            >
+                                                <Icon className="h-4 w-4" />
+                                            </span>
+                                            <span className="text-xs font-bold text-[var(--ink)]">{shortLabel}</span>
+                                        </button>
+                                    );
+                                })}
                             </div>
+                            {errors.role && <p className="mt-1.5 text-xs text-red-600">{errors.role}</p>}
+                        </div>
+                    )}
 
-                            <div>
-                                <div className="mb-2 flex items-center justify-between gap-3">
-                                    <label className="block text-sm font-semibold text-slate-700">
-                                        Password
-                                    </label>
-                                    {!isSignup ? (
-                                        <Link href="/forgot-password" className="text-sm font-semibold text-blue-700 transition hover:text-blue-800">
-                                            Forgot password?
-                                        </Link>
-                                    ) : null}
-                                </div>
-                                <div className="relative">
-                                    <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
-                                    <input
-                                        type={showPassword ? "text" : "password"}
-                                        placeholder={isSignup ? "Create a secure password" : "Enter your password"}
-                                        value={password}
-                                        onChange={(e) => {
-                                            setPassword(e.target.value);
-                                            setErrors((prev) => ({ ...prev, password: "" }));
-                                        }}
-                                        className={`form-field px-12 ${errors.password ? "border-red-300 focus:border-red-300 focus:ring-red-100" : ""}`}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword((value) => !value)}
-                                        className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700"
-                                        aria-label={showPassword ? "Hide password" : "Show password"}
-                                    >
-                                        {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                                    </button>
-                                </div>
-                                {errors.password && <p className="mt-2 text-sm text-red-600">{errors.password}</p>}
-                                {isSignup && !errors.password && (
-                                    <p className="mt-2 text-xs text-slate-500">
-                                        Use at least 6 characters.
-                                    </p>
-                                )}
-                            </div>
+                    <div>
+                        <label className="mb-1.5 block text-xs font-semibold text-[var(--ink2)]">
+                            Email
+                        </label>
+                        <div className="relative">
+                            <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                            <input
+                                type="email"
+                                autoComplete="email"
+                                placeholder="you@example.com"
+                                value={email}
+                                onChange={(e) => {
+                                    setEmail(e.target.value);
+                                    setErrors((prev) => ({ ...prev, email: "" }));
+                                }}
+                                onBlur={() => setEmail((current) => normalizeEmail(current))}
+                                className={`form-field pl-10 text-sm ${errors.email ? "border-red-300 focus:border-red-300 focus:ring-red-100" : ""}`}
+                            />
+                        </div>
+                        {errors.email && <p className="mt-1.5 text-xs text-red-600">{errors.email}</p>}
+                    </div>
 
-                            <Message type={message.type}>{message.text}</Message>
-
-                            <button type="submit" disabled={loading} className="btn-liquid w-full py-3.5 text-base">
-                                {loading ? (
-                                    <>
-                                        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                                        {isSignup ? "Creating account..." : "Logging in..."}
-                                    </>
-                                ) : (
-                                    <>
-                                        {isSignup ? "Create account" : "Login"}
-                                        <ArrowRight className="ml-2 h-5 w-5" />
-                                    </>
-                                )}
-                            </button>
-                        </form>
-
-                        <p className="mt-6 text-center text-sm text-slate-500">
-                            {isSignup ? "Already have an account?" : "New to ORVA?"}{" "}
-                            {unified ? (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setActiveMode(isSignup ? "login" : "signup");
-                                        setErrors({});
-                                        setMessage({ type: "", text: "" });
-                                    }}
-                                    className="font-semibold text-blue-700 transition hover:text-blue-800"
-                                >
-                                    {isSignup ? "Login" : "Create an account"}
-                                </button>
-                            ) : (
-                                <Link
-                                    href={isSignup ? "/login" : "/signup"}
-                                    className="font-semibold text-blue-700 transition hover:text-blue-800"
-                                >
-                                    {isSignup ? "Login" : "Create an account"}
+                    <div>
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <label className="block text-xs font-semibold text-[var(--ink2)]">
+                                Password
+                            </label>
+                            {!isSignup ? (
+                                <Link href="/forgot-password" className="text-xs font-semibold text-[var(--accent)] hover:underline">
+                                    Forgot?
                                 </Link>
-                            )}
-                        </p>
-
-                        <div className="mt-8 flex flex-wrap items-center justify-center gap-3 text-xs font-semibold text-slate-500">
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5">
-                                <BadgeCheck className="h-3.5 w-3.5 text-blue-600" />
-                                Client access
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5">
-                                <UserRound className="h-3.5 w-3.5 text-blue-600" />
-                                Specialist onboarding
-                            </span>
+                            ) : null}
                         </div>
+                        <div className="relative">
+                            <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+                            <input
+                                type={showPassword ? "text" : "password"}
+                                autoComplete={isSignup ? "new-password" : "current-password"}
+                                placeholder={isSignup ? "Min. 6 characters" : "Enter password"}
+                                value={password}
+                                onChange={(e) => {
+                                    setPassword(e.target.value);
+                                    setErrors((prev) => ({ ...prev, password: "" }));
+                                }}
+                                className={`form-field px-10 text-sm ${errors.password ? "border-red-300 focus:border-red-300 focus:ring-red-100" : ""}`}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowPassword((value) => !value)}
+                                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)] transition hover:text-[var(--ink)]"
+                                aria-label={showPassword ? "Hide password" : "Show password"}
+                            >
+                                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                        </div>
+                        {errors.password && <p className="mt-1.5 text-xs text-red-600">{errors.password}</p>}
                     </div>
-                </div>
+
+                    <Message type={message.type}>{message.text}</Message>
+
+                    <button type="submit" disabled={loading} className="btn-liquid mt-1 w-full justify-center py-3.5 text-sm font-bold">
+                        {loading ? (
+                            <>
+                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                {isSignup ? "Creating account..." : "Signing in..."}
+                            </>
+                        ) : (
+                            <>
+                                {isSignup ? "Create Account" : "Sign In"}
+                                <ArrowRight className="ml-1.5 h-4 w-4" />
+                            </>
+                        )}
+                    </button>
+                </form>
+
+                <p className="mt-5 text-center text-xs text-[var(--mid)]">
+                    {isSignup ? "Already have an account?" : "New to ORVA?"}{" "}
+                    {unified ? (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setActiveMode(isSignup ? "login" : "signup");
+                                setErrors({});
+                                setMessage({ type: "", text: "" });
+                            }}
+                            className="font-bold text-[var(--accent)] hover:underline"
+                        >
+                            {isSignup ? "Sign In" : "Start 7-Day Free Trial"}
+                        </button>
+                    ) : (
+                        <Link
+                            href={isSignup ? "/login" : "/signup"}
+                            className="font-bold text-[var(--accent)] hover:underline"
+                        >
+                            {isSignup ? "Sign In" : "Start 7-Day Free Trial"}
+                        </Link>
+                    )}
+                </p>
             </section>
         </main>
     );

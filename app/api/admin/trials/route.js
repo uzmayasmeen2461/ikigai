@@ -60,12 +60,15 @@ export async function GET(request) {
                         planName: "ORVA 7-Day Free Trial",
                     };
                 }
+                const promptMeta = authUser?.app_metadata?.prompt_studio_usage || {};
                 return {
                     id: client.id,
                     name: client.name || authUser?.email?.split("@")[0] || "Business Owner",
                     email: authUser?.email || (String(client.name || "").includes("@") ? client.name : ""),
                     joined_at: authUser?.created_at || client.created_at || null,
                     businessProEnabled: Boolean(authUser?.app_metadata?.business_pro_enabled),
+                    aiBonusCredits: Math.max(0, Number(promptMeta.bonus_credits || 0)),
+                    aiTrialUsed: Math.max(0, Number(promptMeta.trial_used || 0)),
                     ...access,
                 };
             })
@@ -182,6 +185,79 @@ export async function POST(request) {
                 : "Business Pro Studio access removed for this client.",
             businessProEnabled: enabled,
         });
+    }
+
+    if (action === "grant_ai_credits") {
+        const addCredits = Math.max(1, Math.min(500, Number(body.credits || 30)));
+        const { data: userLookup, error: lookupError } = await supabase.auth.admin.getUserById(clientId);
+        if (lookupError || !userLookup?.user) {
+            return NextResponse.json({ error: lookupError?.message || "Could not find this business owner account." }, { status: 404 });
+        }
+        const existingMeta = userLookup.user.app_metadata || {};
+        const prevUsage = existingMeta.prompt_studio_usage || {};
+        const nextBonus = Math.max(0, Number(prevUsage.bonus_credits || 0)) + addCredits;
+        const { error: updateError } = await supabase.auth.admin.updateUserById(clientId, {
+            app_metadata: {
+                ...existingMeta,
+                prompt_studio_usage: {
+                    ...prevUsage,
+                    bonus_credits: nextBonus,
+                    updated_at: toISTISOString(new Date()),
+                },
+            },
+        });
+        if (updateError) return NextResponse.json({ error: updateError.message }, { status: 500 });
+        return NextResponse.json({
+            message: `Added +${addCredits} AI Studio credits (Bonus balance: ${nextBonus}).`,
+            aiBonusCredits: nextBonus,
+        });
+    }
+
+    if (action === "delete_user") {
+        if (clientId === auth.user.id) {
+            return NextResponse.json({ error: "You cannot delete your own admin account." }, { status: 400 });
+        }
+        const targetRole = await getUserRole(supabase, clientId);
+        if (targetRole === "admin") {
+            return NextResponse.json({ error: "Admin accounts cannot be deleted from here." }, { status: 403 });
+        }
+
+        // Clean up user data across client tables safely before deleting the auth account
+        const clientIdTables = [
+            "subscriptions",
+            "reels",
+            "campaigns",
+            "campaign_items",
+            "social_exports",
+            "inventory_logs",
+            "update_tasks",
+            "client_applications",
+            "products",
+            "business_profiles",
+            "business_pro_bills",
+            "business_pro_customers",
+        ];
+        for (const table of clientIdTables) {
+            try {
+                await supabase.from(table).delete().eq("client_id", clientId);
+            } catch {}
+            try {
+                await supabase.from(table).delete().eq("user_id", clientId);
+            } catch {}
+        }
+        try {
+            await supabase.from("social_connections").delete().eq("user_id", clientId);
+        } catch {}
+        try {
+            await supabase.from("users").delete().eq("id", clientId);
+        } catch {}
+
+        const { error: deleteAuthError } = await supabase.auth.admin.deleteUser(clientId);
+        if (deleteAuthError && !/not found/i.test(deleteAuthError.message || "")) {
+            return NextResponse.json({ error: deleteAuthError.message || "Could not remove user from auth." }, { status: 500 });
+        }
+
+        return NextResponse.json({ message: "User account and trial data permanently removed." });
     }
 
     return NextResponse.json({ error: "Unsupported action." }, { status: 400 });

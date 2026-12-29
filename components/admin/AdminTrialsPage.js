@@ -7,10 +7,12 @@ import {
     Clock3,
     Loader2,
     LockKeyhole,
+    PlusCircle,
     RefreshCw,
     Search,
     ShieldCheck,
     Sparkles,
+    Trash2,
     UsersRound,
 } from "lucide-react";
 import { getAuthToken } from "../../app/lib/supabase";
@@ -39,6 +41,7 @@ export function AdminTrialsPage() {
     const [filter, setFilter] = useState("all");
     const [query, setQuery] = useState("");
     const [busyId, setBusyId] = useState("");
+    const [confirmDeleteClient, setConfirmDeleteClient] = useState(null);
     const [message, setMessage] = useState({ type: "", text: "" });
 
     const load = useCallback(async () => {
@@ -241,6 +244,27 @@ export function AdminTrialsPage() {
                                                     Pause Access
                                                 </button>
                                             ) : null}
+                                            <button
+                                                type="button"
+                                                disabled={Boolean(busyId)}
+                                                onClick={() => runAction(client.id, { action: "grant_ai_credits", credits: 30 })}
+                                                className="btn-secondary btn-sm rounded-full"
+                                                title="Add 30 extra AI Prompt Studio credits"
+                                            >
+                                                <PlusCircle className="h-3.5 w-3.5 text-[var(--accent)]" />
+                                                {busyId === `${client.id}:grant_ai_credits`
+                                                    ? "Adding..."
+                                                    : `+30 AI Credits${client.aiBonusCredits ? ` (${client.aiBonusCredits})` : ""}`}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={Boolean(busyId)}
+                                                onClick={() => setConfirmDeleteClient(client)}
+                                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-bold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                                            >
+                                                <Trash2 className="h-3.5 w-3.5" />
+                                                {busyId === `${client.id}:delete_user` ? "Removing..." : "Remove User"}
+                                            </button>
                                         </div>
                                     </article>
                                 );
@@ -248,6 +272,53 @@ export function AdminTrialsPage() {
                         </div>
                     )}
                 </section>
+
+                {confirmDeleteClient ? (
+                    <div
+                        className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+                        role="dialog"
+                        aria-modal="true"
+                    >
+                        <div className="w-full max-w-md rounded-3xl border border-[var(--border)] bg-[var(--white)] p-6 shadow-2xl">
+                            <div className="flex items-center gap-3 text-red-600">
+                                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-50">
+                                    <Trash2 className="h-5 w-5" />
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-extrabold text-[var(--ink)]">Remove User Permanently?</h3>
+                                    <p className="text-xs text-[var(--mid)]">This cannot be undone.</p>
+                                </div>
+                            </div>
+                            <p className="mt-4 text-sm leading-6 text-[var(--mid)]">
+                                You are about to remove <strong className="text-[var(--ink)]">{confirmDeleteClient.name}</strong>{" "}
+                                ({confirmDeleteClient.email || "no email"}) along with their trial record, products, and login access.
+                            </p>
+                            <div className="mt-5 flex items-center justify-end gap-2">
+                                <button
+                                    type="button"
+                                    disabled={Boolean(busyId)}
+                                    onClick={() => setConfirmDeleteClient(null)}
+                                    className="btn-secondary btn-sm rounded-full px-4"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={Boolean(busyId)}
+                                    onClick={async () => {
+                                        const target = confirmDeleteClient;
+                                        setConfirmDeleteClient(null);
+                                        await runAction(target.id, { action: "delete_user" });
+                                    }}
+                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-red-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-red-700 disabled:opacity-50"
+                                >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Yes, Remove User
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                ) : null}
             </DashboardShell>
         </AuthGate>
     );

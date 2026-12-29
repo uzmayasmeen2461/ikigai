@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "../../../lib/supabaseServer";
+import { creditCostForOutput, deductPromptStudioCredits } from "../../../lib/promptStudioCredits";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -107,6 +108,16 @@ export async function POST(request) {
 
     if (!prompt) {
         return NextResponse.json({ error: "Prompt is required." }, { status: 400 });
+    }
+
+    const creditCost = creditCostForOutput(outputType);
+    const creditCheck = await deductPromptStudioCredits(user.id, creditCost, user);
+    if (!creditCheck.ok) {
+        const { rawMeta, ...safeUsage } = creditCheck.usage || {};
+        return NextResponse.json(
+            { error: creditCheck.error || "Not enough AI Studio credits.", usage: safeUsage },
+            { status: creditCheck.status || 402 }
+        );
     }
 
     const needPamphlet = outputType === "both" || outputType === "pamphlet";
@@ -306,6 +317,7 @@ Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mo
         }
         : null;
 
+    const { rawMeta: _ignoredMeta, ...publicUsage } = creditCheck.usage || {};
     return NextResponse.json({
         ok: true,
         outputType,
@@ -314,6 +326,7 @@ Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mo
         pamphlet: enrichedPamphlet,
         reel: enrichedReel,
         socialCaption: creative.socialCaption || "",
-        creditsUsed: outputType === "both" ? 4 : outputType === "reel" ? 3 : 1,
+        creditsUsed: creditCost,
+        usage: publicUsage,
     });
 }

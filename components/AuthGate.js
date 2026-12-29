@@ -31,6 +31,15 @@ function clearWorkspaceAccessCache() {
 function getFreshCachedAccess(allowedRoleKey, requireBusinessPro) {
     if (!cachedWorkspaceAccess) return null;
     if (Date.now() - cachedWorkspaceAccess.ts > AUTH_CACHE_TTL_MS) return null;
+    if (cachedWorkspaceAccess.status === "trial_expired") return null;
+    const trialEndsAt = cachedWorkspaceAccess.trialInfo?.trialEndsAt;
+    if (cachedWorkspaceAccess.trialInfo?.isTrial && !cachedWorkspaceAccess.trialInfo?.isPaid && trialEndsAt) {
+        const endMs = new Date(trialEndsAt).getTime();
+        if (Number.isFinite(endMs) && Date.now() >= endMs) {
+            cachedWorkspaceAccess = null;
+            return null;
+        }
+    }
     const allowedList = allowedRoleKey.split("|");
     if (!allowedList.includes(cachedWorkspaceAccess.role)) return null;
     if (requireBusinessPro && cachedWorkspaceAccess.role !== "admin" && !cachedWorkspaceAccess.trialInfo?.businessProEnabled) {
@@ -430,9 +439,14 @@ export function AuthGate({ allowedRoles, requireBusinessPro = false, children })
                 if (role === "client") {
                     const trial = await checkTrialAccess().catch(() => null);
                     if (!isMounted) return;
+                    if (!trial) {
+                        clearWorkspaceAccessCache();
+                        setStatus("error");
+                        return;
+                    }
                     nextTrialInfo = trial;
                     setTrialInfo(trial);
-                    if (trial && trial.trialExpired && !trial.accessGranted) {
+                    if (!trial.accessGranted || trial.trialExpired) {
                         nextStatus = "trial_expired";
                     } else if (requireBusinessPro && !trial?.businessProEnabled) {
                         nextStatus = "business_pro_locked";

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAuthenticatedUser } from "../../../lib/supabaseServer";
+import { getPromptStudioUsage } from "../../../lib/promptStudioCredits";
 
 export const runtime = "nodejs";
 
@@ -17,6 +18,24 @@ export async function POST(request) {
     const { user, error: authError } = await getAuthenticatedUser(request);
     if (authError || !user) {
         return NextResponse.json({ error: authError || "Not authenticated." }, { status: 401 });
+    }
+
+    const usage = await getPromptStudioUsage(user.id, user);
+    if (!usage.accessGranted) {
+        return NextResponse.json(
+            { error: "Your 7-day ORVA free trial has ended. Please contact ORVA Admin to activate your account." },
+            { status: 402 }
+        );
+    }
+    if (!usage.unlimited && usage.remainingCredits < 1) {
+        return NextResponse.json(
+            {
+                error: usage.isTrial
+                    ? "Your 7-day trial AI Prompt Studio limit (1 Flyer + 1 Video) has been used. Contact ORVA Admin to upgrade your plan!"
+                    : "You have used all AI Prompt Studio credits for this month. Contact ORVA Admin to add a credit top-up pack (₹499 for 30 credits).",
+            },
+            { status: 402 }
+        );
     }
 
     const body = await request.json().catch(() => ({}));

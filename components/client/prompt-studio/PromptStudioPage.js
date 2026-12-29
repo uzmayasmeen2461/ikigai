@@ -87,40 +87,54 @@ export function PromptStudioPage() {
     const [copiedCaption, setCopiedCaption] = useState(false);
 
     // Save & Publish states
+    const [usage, setUsage] = useState(null);
     const [savingProduct, setSavingProduct] = useState(false);
     const [savedProduct, setSavedProduct] = useState(null);
     const [savingReel, setSavingReel] = useState(false);
     const [savedReel, setSavedReel] = useState(null);
+    const [downloadingReel, setDownloadingReel] = useState(false);
     const [publishingChannel, setPublishingChannel] = useState("");
     const logoInputRef = useRef(null);
 
+    const selectedCreditCost = outputType === "both" ? 4 : outputType === "reel" ? 3 : 1;
+    const hasEnoughCredits = !usage || usage.unlimited || usage.remainingCredits >= selectedCreditCost;
+
     useEffect(() => {
         let active = true;
-        async function loadBrand() {
+        async function loadInitial() {
             try {
                 const token = await getAuthToken();
                 if (!token) return;
-                const res = await fetch("/api/client/google-storefront", {
-                    headers: { Authorization: `Bearer ${token}` },
-                });
-                const data = await res.json();
-                if (!active || !res.ok || !data?.storefront) return;
-                const sf = data.storefront;
-                setBrand((prev) => ({
-                    ...prev,
-                    shopName: sf.shopName === "ORVA Partner Store" ? "" : sf.shopName || "",
-                    contactName: sf.contactName || "",
-                    whatsapp: sf.whatsapp || "",
-                    phone: sf.phone || "",
-                    address: sf.address || "",
-                    city: sf.city || "",
-                    category: sf.category || "",
-                }));
+                const [sfRes, usageRes] = await Promise.all([
+                    fetch("/api/client/google-storefront", { headers: { Authorization: `Bearer ${token}` } }).catch(() => null),
+                    fetch("/api/prompt-studio/usage", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).catch(() => null),
+                ]);
+                if (!active) return;
+                if (usageRes?.ok) {
+                    const usageData = await usageRes.json().catch(() => ({}));
+                    if (usageData?.usage) setUsage(usageData.usage);
+                }
+                if (sfRes?.ok) {
+                    const data = await sfRes.json().catch(() => ({}));
+                    if (data?.storefront) {
+                        const sf = data.storefront;
+                        setBrand((prev) => ({
+                            ...prev,
+                            shopName: sf.shopName === "ORVA Partner Store" ? "" : sf.shopName || "",
+                            contactName: sf.contactName || "",
+                            whatsapp: sf.whatsapp || "",
+                            phone: sf.phone || "",
+                            address: sf.address || "",
+                            city: sf.city || "",
+                            category: sf.category || "",
+                        }));
+                    }
+                }
             } catch {
-                // ignore optional profile preload error
+                // ignore optional preload error
             }
         }
-        loadBrand();
+        loadInitial();
         return () => {
             active = false;
         };
@@ -209,6 +223,9 @@ export function PromptStudioPage() {
                 }),
             });
             const data = await res.json();
+            if (data?.usage) {
+                setUsage(data.usage);
+            }
             if (!res.ok) {
                 throw new Error(data?.error || "AI generation failed.");
             }
@@ -401,18 +418,58 @@ export function PromptStudioPage() {
 
     function downloadPamphlet() {
         if (!pamphletPreviewUrl) return;
+        const filename = `orva-flyer-${Date.now()}.png`;
         const a = document.createElement("a");
         a.href = pamphletPreviewUrl;
-        a.download = `orva-pamphlet-${Date.now()}.png`;
+        a.download = filename;
+        document.body.appendChild(a);
         a.click();
+        a.remove();
+        setMessage({ type: "success", text: "Flyer saved to your device Downloads folder!" });
     }
 
-    function downloadReel() {
-        if (!reelVideoUrl) return;
+    async function downloadReel() {
+        if (!reelVideoUrl && !reelBlob) return;
+        const ext = reelMime.includes("mp4") ? "mp4" : "webm";
+        const filename = `orva-explainer-reel-${Date.now()}.${ext}`;
+        const isNativeAndroid = Boolean(typeof window !== "undefined" && window.Capacitor?.isNativePlatform?.());
+
+        // Inside native Android WebView, blob: URLs cannot trigger DownloadManager directly.
+        // Use the public HTTPS URL (uploading once if needed) so Android saves straight to Downloads/.
+        if (isNativeAndroid && reelBlob) {
+            setDownloadingReel(true);
+            try {
+                let publicUrl = savedReel?.publicUrl || "";
+                if (!publicUrl) {
+                    const token = await getAuthToken();
+                    const file = new File([reelBlob], filename, { type: reelMime });
+                    publicUrl = await uploadVideoFileDirect(file, token);
+                }
+                if (publicUrl) {
+                    const a = document.createElement("a");
+                    a.href = publicUrl;
+                    a.download = filename;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setMessage({ type: "success", text: "Downloading video to your phone's Downloads folder!" });
+                    return;
+                }
+            } catch {
+                // Fall through to standard blob download
+            } finally {
+                setDownloadingReel(false);
+            }
+        }
+
+        // Standard browser download (Chrome, Safari, Edge)
         const a = document.createElement("a");
         a.href = reelVideoUrl;
-        a.download = `orva-explainer-reel-${Date.now()}.${reelMime.includes("mp4") ? "mp4" : "webm"}`;
+        a.download = filename;
+        document.body.appendChild(a);
         a.click();
+        a.remove();
+        setMessage({ type: "success", text: "Video saved to your device!" });
     }
 
     function shareToWhatsApp() {
@@ -438,6 +495,47 @@ export function PromptStudioPage() {
                 description="Type a short idea for any service or product — ORVA asks quick questions, creates branded Pamphlets & Animated Voiceover Reels, and saves them to Products & Reels."
             >
                 <FeedbackMessage type={message.type} className="mb-4">{message.text}</FeedbackMessage>
+
+                {/* AI Prompt Studio Credit Quota Bar */}
+                {usage ? (
+                    <div className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs sm:text-sm ${
+                        !usage.unlimited && usage.remainingCredits <= 0
+                            ? "border-amber-300 bg-amber-50 text-amber-950"
+                            : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)]"
+                    }`}>
+                        <div className="min-w-0 flex-1">
+                            <p className="font-extrabold">
+                                {usage.unlimited ? (
+                                    "Admin Demo Mode · Unlimited AI Credits"
+                                ) : (
+                                    <>
+                                        AI Studio Credits:{" "}
+                                        <span className={usage.remainingCredits > 0 ? "text-[var(--accent)]" : "text-amber-700"}>
+                                            {usage.remainingCredits} left
+                                        </span>
+                                        <span className="font-medium text-[var(--mid)]">
+                                            {" "}({usage.planLabel})
+                                        </span>
+                                    </>
+                                )}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-[var(--mid)]">
+                                1 Flyer = 1 Credit · 1 Animated Video = 3 Credits · Both = 4 Credits
+                            </p>
+                        </div>
+                        {!usage.unlimited && usage.remainingCredits <= 3 ? (
+                            <a
+                                href="https://wa.me/919281307982?text=Hi%20ORVA%20Admin%2C%20I%20would%20like%20to%20add%20more%20AI%20Prompt%20Studio%20credits%20to%20my%20account."
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700"
+                            >
+                                <MessageCircle className="h-3.5 w-3.5" />
+                                Buy More Credits
+                            </a>
+                        ) : null}
+                    </div>
+                ) : null}
 
                 {/* Clean 3-Step Bar */}
                 <div className="mb-4 grid grid-cols-3 gap-1.5 rounded-2xl border border-[var(--border)] bg-[color:var(--liquid-glass)] p-1.5 shadow-sm backdrop-blur-xl sm:mb-6 sm:gap-3 sm:p-2">
@@ -768,6 +866,19 @@ export function PromptStudioPage() {
                             ) : null}
 
                             {/* Consent Bar */}
+                            {!hasEnoughCredits ? (
+                                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+                                    <p className="font-extrabold">
+                                        Not enough AI Credits for this selection ({usage?.remainingCredits || 0} left · needs {selectedCreditCost}).
+                                    </p>
+                                    <p className="mt-1">
+                                        {usage?.isTrial
+                                            ? "Your 7-day trial includes 4 AI Credits (1 Flyer + 1 Animated Video). Choose Flyer Only (1 credit) if you have 1 credit left, or contact ORVA Admin to upgrade."
+                                            : "Contact ORVA Admin on WhatsApp to add a 30-credit top-up pack (₹499)."}
+                                    </p>
+                                </div>
+                            ) : null}
+
                             <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-4">
                                 <button
                                     type="button"
@@ -780,12 +891,16 @@ export function PromptStudioPage() {
                                 </button>
                                 <button
                                     type="button"
-                                    disabled={generating}
+                                    disabled={generating || !hasEnoughCredits}
                                     onClick={handleApproveAndGenerate}
-                                    className="btn-liquid min-w-0 flex-1 justify-center px-5 py-3 text-xs sm:flex-none sm:text-sm"
+                                    className="btn-liquid min-w-0 flex-1 justify-center px-5 py-3 text-xs disabled:opacity-50 sm:flex-none sm:text-sm"
                                 >
                                     {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-                                    {generating ? "Generating..." : "Approve & Generate Now ✨"}
+                                    {generating
+                                        ? "Generating..."
+                                        : usage?.unlimited
+                                            ? "Approve & Generate Now ✨"
+                                            : `Approve & Generate (${selectedCreditCost} ${selectedCreditCost === 1 ? "Credit" : "Credits"})`}
                                 </button>
                             </div>
                         </div>
@@ -867,25 +982,35 @@ export function PromptStudioPage() {
                                     </div>
 
                                     <div className="mt-4 space-y-2">
-                                        <button
-                                            type="button"
-                                            disabled={savingProduct}
-                                            onClick={handleSavePamphletToProducts}
-                                            className="btn-primary w-full justify-center py-2.5 text-xs font-extrabold"
-                                        >
-                                            {savingProduct ? (
-                                                <Loader2 className="h-4 w-4 animate-spin" />
-                                            ) : savedProduct ? (
-                                                <CheckCircle2 className="h-4 w-4" />
-                                            ) : (
-                                                <Check className="h-4 w-4" />
-                                            )}
-                                            {savingProduct
-                                                ? "Saving to Products..."
-                                                : savedProduct
-                                                    ? "Saved to Products ✓"
-                                                    : "Save Pamphlet to Products"}
-                                        </button>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={downloadPamphlet}
+                                                className="btn-secondary justify-center py-2.5 text-xs font-extrabold"
+                                            >
+                                                <Download className="h-4 w-4" />
+                                                Save to Device
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={savingProduct}
+                                                onClick={handleSavePamphletToProducts}
+                                                className="btn-primary justify-center py-2.5 text-xs font-extrabold"
+                                            >
+                                                {savingProduct ? (
+                                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                                ) : savedProduct ? (
+                                                    <CheckCircle2 className="h-4 w-4" />
+                                                ) : (
+                                                    <Check className="h-4 w-4" />
+                                                )}
+                                                {savingProduct
+                                                    ? "Saving..."
+                                                    : savedProduct
+                                                        ? "In Products ✓"
+                                                        : "Save to Products"}
+                                            </button>
+                                        </div>
 
                                         <div className="grid grid-cols-2 gap-2">
                                             <button
@@ -934,25 +1059,36 @@ export function PromptStudioPage() {
                                     </div>
 
                                     <div className="mt-4 space-y-2">
-                                        <button
-                                            type="button"
-                                            disabled={savingReel}
-                                            onClick={handleSaveReelToLibrary}
-                                            className="btn-primary w-full justify-center py-2.5 text-xs font-extrabold"
-                                        >
-                                            {savingReel ? (
-                                                <Loader2 className="h-4 w-4 animate-spin" />
-                                            ) : savedReel ? (
-                                                <CheckCircle2 className="h-4 w-4" />
-                                            ) : (
-                                                <Check className="h-4 w-4" />
-                                            )}
-                                            {savingReel
-                                                ? "Uploading & Saving Reel..."
-                                                : savedReel
-                                                    ? "Saved to Reels ✓"
-                                                    : "Save Video to Reels Library"}
-                                        </button>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={downloadingReel}
+                                                onClick={downloadReel}
+                                                className="btn-secondary justify-center py-2.5 text-xs font-extrabold"
+                                            >
+                                                {downloadingReel ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                                                {downloadingReel ? "Saving..." : "Save to Device"}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={savingReel}
+                                                onClick={handleSaveReelToLibrary}
+                                                className="btn-primary justify-center py-2.5 text-xs font-extrabold"
+                                            >
+                                                {savingReel ? (
+                                                    <Loader2 className="h-4 w-4 animate-spin" />
+                                                ) : savedReel ? (
+                                                    <CheckCircle2 className="h-4 w-4" />
+                                                ) : (
+                                                    <Check className="h-4 w-4" />
+                                                )}
+                                                {savingReel
+                                                    ? "Saving..."
+                                                    : savedReel
+                                                        ? "In Reels ✓"
+                                                        : "Save to Reels"}
+                                            </button>
+                                        </div>
 
                                         <div className="grid grid-cols-2 gap-2">
                                             <button
