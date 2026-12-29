@@ -923,7 +923,7 @@ export function GrowthAutopilotPage() {
         return (
             <article
                 key={card.key}
-                className={`interactive-tile flex flex-col gap-4 rounded-2xl border p-4 transition sm:flex-row sm:items-center sm:justify-between ${
+                className={`interactive-tile flex w-full min-w-0 flex-col gap-3 overflow-hidden rounded-2xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-4 ${
                     isPublishedSection
                         ? "border-emerald-300 border-l-4 border-l-emerald-500 bg-emerald-50/45"
                         : card.anyFailed
@@ -933,7 +933,7 @@ export function GrowthAutopilotPage() {
                                 : "border-blue-200/80 border-l-4 border-l-[var(--accent)] bg-[var(--white)]"
                 }`}
             >
-                <div className="flex min-w-0 items-start gap-3.5">
+                <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-3.5">
                     <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
                         {item.mediaUrl && item.mediaKind !== "video" ? (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -1170,7 +1170,7 @@ export function GrowthAutopilotPage() {
             <DashboardShell
                 role="client"
                 eyebrow="Weekly Calendar"
-                title="Plan & Auto-Post for the Next 7 Days"
+                title="Weekly Calendar"
                 description="Let ORVA's Campaign Advisor suggest a smart 7-day mix of Posts, Carousels & Stories that you can edit and start — or pick and schedule everything yourself in 12-hour IST."
             >
                 <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
@@ -1441,7 +1441,7 @@ export function GrowthAutopilotPage() {
                 </section>
 
                 {/* Planner Section: Campaign Advisor vs Manual Pick & Schedule */}
-                <section className="dashboard-panel p-5 sm:p-6">
+                <section className="dashboard-panel overflow-hidden p-3 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="inline-flex flex-wrap rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1">
                             <button
@@ -1566,7 +1566,7 @@ export function GrowthAutopilotPage() {
                                     </div>
 
                                     {/* Editable Advisor Slots */}
-                                    <div className="grid gap-3">
+                                    <div className="grid grid-cols-1 gap-3">
                                         {advisorSlots.map((slot, idx) => {
                                             const slotProds = slot.productIds.map((id) => productsById.get(id)).filter(Boolean);
                                             const firstImg = slotProds[0]?.cleaned_image_url || slotProds[0]?.image_url || "";
@@ -1579,7 +1579,7 @@ export function GrowthAutopilotPage() {
                                             return (
                                                 <div
                                                     key={slot.slotId}
-                                                    className={`rounded-2xl border-2 p-4 transition ${
+                                                    className={`w-full min-w-0 overflow-hidden rounded-2xl border-2 p-3 transition sm:p-4 ${
                                                         !slot.enabled
                                                             ? "border-dashed border-[var(--border)] bg-[var(--surface)]/60 opacity-60"
                                                             : isEditing
@@ -1587,16 +1587,16 @@ export function GrowthAutopilotPage() {
                                                                 : "border-[var(--border)] bg-[var(--white)] hover:border-blue-300"
                                                     }`}
                                                 >
-                                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                                        <div className="flex min-w-0 items-start gap-3">
+                                                    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                                                        <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:gap-3">
                                                             <input
                                                                 type="checkbox"
                                                                 checked={slot.enabled}
                                                                 onChange={(e) => updateAdvisorSlot(slot.slotId, { enabled: e.target.checked })}
                                                                 aria-label={`Include slot ${idx + 1}`}
-                                                                className="mt-1 h-5 w-5 shrink-0 cursor-pointer accent-blue-700"
+                                                                className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-blue-700 sm:h-5 sm:w-5"
                                                             />
-                                                            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+                                                            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] sm:h-14 sm:w-14">
                                                                 {firstImg ? (
                                                                     // eslint-disable-next-line @next/next/no-img-element
                                                                     <img src={firstImg} alt="Suggested product" className="h-full w-full object-contain p-0.5" />
@@ -1604,45 +1604,45 @@ export function GrowthAutopilotPage() {
                                                                     <ImagePlus className="h-5 w-5 text-[var(--muted)]" />
                                                                 )}
                                                             </div>
-                                                            <div className="min-w-0">
-                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                    <span className="rounded-full bg-[var(--ink)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--white)]">
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="flex flex-wrap items-center gap-1">
+                                                                    <span className="max-w-full break-words rounded-full bg-[var(--ink)] px-2 py-0.5 text-[10px] font-extrabold text-[var(--white)] sm:px-2.5 sm:text-[11px]">
                                                                         {dayInfo.label} ({dayInfo.dayNum} {dayInfo.monthShort}) · {format12HourTimeIST(slot.time)}
                                                                     </span>
-                                                                    <span className="dashboard-badge badge-blue">
+                                                                    <span className="dashboard-badge badge-blue text-[10px]">
                                                                         {formatLabels[slot.format]}
-                                                                        {slot.format === "carousel" ? ` (${slotProds.length} slides)` : ""}
+                                                                        {slot.format === "carousel" ? ` (${slotProds.length})` : ""}
                                                                     </span>
                                                                     {slot.channels.map((ch) => (
-                                                                        <span key={ch} className="dashboard-badge badge-purple">
-                                                                            {ch === "facebook" ? "Facebook Page" : "Instagram"}
+                                                                        <span key={ch} className="dashboard-badge badge-purple text-[10px]">
+                                                                            {ch === "facebook" ? "FB" : "Instagram"}
                                                                         </span>
                                                                     ))}
                                                                 </div>
-                                                                <p className="mt-1 truncate text-sm font-bold text-[var(--ink)]">
+                                                                <p className="mt-1 line-clamp-2 break-words text-[13px] font-bold leading-snug text-[var(--ink)] sm:text-sm">
                                                                     {slotProds.length
                                                                         ? slot.format === "carousel"
                                                                             ? `${productName(slotProds[0])} + ${Math.max(0, slotProds.length - 1)} more`
                                                                             : productName(slotProds[0])
                                                                         : "Tap Edit to choose product"}
                                                                 </p>
-                                                                <p className="mt-0.5 text-xs text-[var(--mid)]">{slot.advice}</p>
+                                                                <p className="mt-0.5 break-words text-[11px] leading-4 text-[var(--mid)] sm:text-xs">{slot.advice}</p>
                                                             </div>
                                                         </div>
 
-                                                        <div className="flex shrink-0 flex-wrap gap-2">
+                                                        <div className="flex shrink-0 flex-wrap items-center gap-2">
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setEditingSlotId(isEditing ? "" : slot.slotId)}
-                                                                className="btn-secondary btn-sm rounded-full"
+                                                                className="btn-secondary btn-sm rounded-full px-3 text-xs"
                                                             >
                                                                 <Edit3 className="h-3.5 w-3.5" />
-                                                                {isEditing ? "Done Editing" : "Edit Slot"}
+                                                                {isEditing ? "Done" : "Edit Slot"}
                                                             </button>
                                                             <button
                                                                 type="button"
                                                                 onClick={() => setAdvisorSlots((cur) => cur.filter((s) => s.slotId !== slot.slotId))}
-                                                                className="btn-ghost btn-sm rounded-full text-[var(--danger)]"
+                                                                className="btn-ghost btn-sm rounded-full px-2.5 text-[var(--danger)]"
                                                                 aria-label="Remove suggested slot"
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5" />

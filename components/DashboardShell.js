@@ -34,6 +34,7 @@ import {
     UserCheck,
     UsersRound,
     Upload,
+    Wand2,
     Wrench,
 } from "lucide-react";
 import { supabase } from "../app/lib/supabase";
@@ -71,6 +72,7 @@ const navConfig = {
     ],
     client: [
         { label: "Home", href: "/dashboard", icon: LayoutDashboard },
+        { label: "AI Prompt Studio", href: "/dashboard/prompt-studio", icon: Wand2 },
         { label: "AI Teammates", href: "/dashboard/ai-teammates", icon: BrainCircuit },
         { label: "Add Products", href: "/dashboard/upload-inventory", icon: Upload },
         { label: "Products", href: "/dashboard/products", icon: Package },

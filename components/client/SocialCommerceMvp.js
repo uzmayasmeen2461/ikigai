@@ -1020,7 +1020,7 @@ export function ProductsPage() {
                                 <div className="grid grid-cols-3 gap-1.5 sm:flex">
                                     <button type="button" className="btn-secondary h-8 min-h-0 min-w-0 justify-center gap-1 px-2 py-1 text-[11px] font-bold" disabled={writingAI} onClick={writeWithAi}>
                                         {writingAI ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <Sparkles className="h-3 w-3 shrink-0" />}
-                                        <span className="truncate">{writingAI ? "Writing..." : "AI Write"}</span>
+                                        <span className="truncate">{writingAI ? "Writing..." : "AI Copy"}</span>
                                     </button>
                                     <button type="button" className="btn-secondary h-8 min-h-0 min-w-0 justify-center gap-1 px-2 py-1 text-[11px] font-bold" disabled={savingCaption} onClick={saveCurrentCaption}>
                                         {savingCaption ? <Loader2 className="h-3 w-3 shrink-0 animate-spin" /> : <CheckCircle2 className="h-3 w-3 shrink-0" />}
@@ -1034,13 +1034,13 @@ export function ProductsPage() {
                             </div>
                             {editingCopy ? (
                                 <textarea
-                                    className="form-field min-h-[170px] max-h-[42dvh] bg-white text-[13px] leading-relaxed"
+                                    className="form-field min-h-[170px] max-h-[42dvh] bg-[var(--white)] text-[13px] leading-relaxed text-[var(--ink)]"
                                     value={editedCopy}
                                     onChange={(event) => setEditedCopy(event.target.value)}
                                     placeholder="Write the caption or catalog text..."
                                 />
                             ) : (
-                                <p className="min-h-[120px] max-h-[42dvh] overflow-y-auto whitespace-pre-line rounded-lg bg-white/80 p-2.5 text-[13px] leading-relaxed text-[var(--ink3)]">{editedCopy || publishDetails.copy}</p>
+                                <p className="min-h-[120px] max-h-[42dvh] overflow-y-auto whitespace-pre-line rounded-lg border border-[var(--border)] bg-[var(--white)] p-2.5 text-[13px] leading-relaxed text-[var(--ink)]">{editedCopy || publishDetails.copy}</p>
                             )}
                         </div>
                         <p className="mt-2.5 text-[11px] leading-4 text-[var(--muted)]">{publishDetails.note}</p>
