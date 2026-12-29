@@ -81,7 +81,6 @@ const navConfig = {
         { label: "Story Studio", href: "/dashboard/story-studio", icon: Smartphone },
         { label: "Business Pro Studio", href: "/dashboard/business-pro", icon: Briefcase, requiresBusinessPro: true },
         { label: "Publish", href: "/dashboard/connections", icon: Send },
-        { label: "Marketing Plan", href: "/dashboard?view=growth-assistant", icon: Sparkles },
         { label: "Weekly Calendar", href: "/dashboard?view=growth-autopilot", icon: CalendarDays },
         { label: "Insights", href: "/dashboard/inventory-intelligence", icon: Lightbulb },
         { label: "Settings", href: "/dashboard/settings", icon: Settings },

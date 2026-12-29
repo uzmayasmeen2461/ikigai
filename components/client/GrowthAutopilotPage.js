@@ -1173,19 +1173,20 @@ export function GrowthAutopilotPage() {
                 title="Weekly Calendar"
                 description="Let ORVA's Campaign Advisor suggest a smart 7-day mix of Posts, Carousels & Stories that you can edit and start — or pick and schedule everything yourself in 12-hour IST."
             >
-                <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
+                <FeedbackMessage type={message.type} className="mb-4">{message.text}</FeedbackMessage>
 
-                {/* Overview Stats — 3-stage pipeline clarity */}
-                <section className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <StatCard label="In Pipeline (Active / Due)" value={stats.pipelineCount} icon={Rocket} accent="bg-amber-500" />
-                    <StatCard label="Pending (Scheduled)" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
-                    <StatCard label="Already Posted (7d)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
-                    <StatCard label="Days Scheduled" value={stats.daysPlanned} icon={Clock3} accent="bg-indigo-500" />
+                <div className="flex flex-col gap-5">
+                {/* Overview Stats — Compact summary placed at bottom so main planner opens first on mobile */}
+                <section className="order-5 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+                    <StatCard label="In Pipeline" value={stats.pipelineCount} icon={Rocket} accent="bg-amber-500" />
+                    <StatCard label="Pending" value={stats.scheduledCount} icon={CalendarDays} accent="bg-blue-500" />
+                    <StatCard label="Posted (7d)" value={stats.publishedCount} icon={CheckCircle2} accent="bg-emerald-500" />
+                    <StatCard label="Days Planned" value={stats.daysPlanned} icon={Clock3} accent="bg-indigo-500" />
                 </section>
 
                 {/* Live Connection Health Warning when a scheduled platform isn't connected */}
                 {!loading && upcomingCards.length > 0 && (!igConnected || !fbConnected) ? (
-                    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3.5 text-sm text-amber-950">
+                    <section className="order-1 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
                         <div>
                             <p className="font-extrabold">
                                 {!igConnected && !fbConnected
@@ -1205,7 +1206,7 @@ export function GrowthAutopilotPage() {
                 ) : null}
 
                 {/* 7-Day Visual Calendar Strip */}
-                <section className="dashboard-panel mb-6 p-4 sm:p-5">
+                <section className="order-3 dashboard-panel p-4 sm:p-5">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 className="text-base font-bold text-[var(--ink)] sm:text-lg">Next 7 Days (IST)</h2>
@@ -1249,7 +1250,7 @@ export function GrowthAutopilotPage() {
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                    <div className="flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-4 sm:overflow-visible lg:grid-cols-7">
                         {weekDays.map((day) => {
                             const count = dayCounts[day.iso] || 0;
                             const isSelected = selectedDateView === day.iso;
@@ -1261,7 +1262,7 @@ export function GrowthAutopilotPage() {
                                         setSelectedDateView(day.iso);
                                         setScheduleDay(day.iso);
                                     }}
-                                    className={`cursor-pointer rounded-2xl border-2 p-3 text-left transition-all duration-200 ${
+                                    className={`min-w-[96px] shrink-0 cursor-pointer rounded-2xl border-2 p-2.5 text-left transition-all duration-200 sm:min-w-0 sm:p-3 ${
                                         isSelected
                                             ? "border-[var(--accent)] bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-md shadow-blue-600/25"
                                             : "border-[var(--border)] bg-[var(--white)] text-[var(--ink)] hover:border-blue-300"
@@ -1290,7 +1291,7 @@ export function GrowthAutopilotPage() {
                 </section>
 
                 {/* 3-Stage Campaign Pipeline: In Pipeline -> Scheduled -> Already Posted */}
-                <section className="dashboard-panel mb-6 p-5 sm:p-6">
+                <section className="order-4 dashboard-panel p-4 sm:p-6">
                     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                         <div>
                             <h2 className="text-xl font-bold text-[var(--ink)]">
@@ -1440,8 +1441,8 @@ export function GrowthAutopilotPage() {
                     )}
                 </section>
 
-                {/* Planner Section: Campaign Advisor vs Manual Pick & Schedule */}
-                <section className="dashboard-panel overflow-hidden p-3 sm:p-6">
+                {/* Planner Section: Campaign Advisor vs Manual Pick & Schedule (TOP / First visible!) */}
+                <section className="order-2 dashboard-panel overflow-hidden p-3 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="inline-flex flex-wrap rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1">
                             <button
@@ -2062,6 +2063,7 @@ export function GrowthAutopilotPage() {
                         </div>
                     ) : null}
                 </section>
+                </div>
             </DashboardShell>
         </AuthGate>
     );
