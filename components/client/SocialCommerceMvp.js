@@ -39,10 +39,10 @@ import { DashboardShell } from "../DashboardShell";
 import { EmptyState, ErrorState, FeedbackMessage, SectionHeading, StatCard, VisualActionCard } from "../DashboardUI";
 
 const channels = [
-    { id: "whatsapp", name: "WhatsApp Business", description: "Prepare catalog-ready product text and images for manual WhatsApp setup.", icon: Send },
-    { id: "instagram", name: "Instagram Business", description: "Keep products ready for posts and product highlights.", icon: Camera },
-    { id: "facebook", name: "Facebook Page", description: "Prepare listings for your Facebook audience.", icon: ShoppingBag },
-    { id: "online_store", name: "Online Store Preview", description: "Keep your shareable storefront preview current.", icon: Package },
+    { id: "instagram", name: "Instagram Business", description: "Connect once to auto-publish Posts, Reels, Carousels & Stories straight from ORVA.", icon: Camera, primary: true },
+    { id: "facebook", name: "Facebook Page", description: "Connect your Facebook Business Page to auto-publish catalog posts & Reels.", icon: ShoppingBag, primary: true },
+    { id: "online_store", name: "Online Store Preview", description: "Keep your shareable Google-ready online storefront preview current.", icon: Package, primary: false },
+    { id: "whatsapp", name: "WhatsApp Business", description: "Share catalog-ready product cards & order links directly on WhatsApp.", icon: Send, primary: false },
 ];
 
 function useToken() {
@@ -1343,28 +1343,161 @@ export function ConnectionsPage() {
         load();
     };
 
-    return <AuthGate allowedRoles="client"><DashboardShell role="client" eyebrow="Channels" title="Connections" description="Connect the places where customers find your products.">
-        <FeedbackMessage type={message.type} className="mb-5">{message.text}</FeedbackMessage>
-        <section className="dashboard-panel mb-5 border-l-4 border-l-[var(--accent)] p-5 text-sm leading-6 text-[var(--mid)]">ORVA can publish reviewed posts to connected Instagram and Facebook accounts. WhatsApp catalog updates are handled as manual catalog-ready support until Meta catalog access is fully approved for each business.</section>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">{channels.map((channel) => {
-            const Icon = channel.icon;
-            const connection = connections.find((item) => item.channel === channel.id);
-            const status = channel.id === "whatsapp" ? "manual_setup" : connection?.status || "manual_setup";
-            const connected = status === "connected";
-            const isFailed = status === "failed";
-            const needsPageSelection = channel.id === "facebook" && status === "page_selection_required";
-            const connecting = working === channel.id;
-            const connectLabel = channel.id === "whatsapp"
-                ? "Connect WhatsApp Business"
-                : channel.id === "facebook"
-                    ? "Connect Facebook"
-                    : channel.id === "instagram"
-                        ? "Connect Instagram"
-                        : "Connect Meta";
-            const managedPages = connection?.metadata?.managed_pages || [];
-            return <section key={channel.id} className="dashboard-panel p-6"><Icon className="h-6 w-6 text-[var(--accent)]" /><div className="mt-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-bold">{channel.name}</h2><span className={`dashboard-badge ${connectionBadge(status)}`}>{prettyStatus(status)}</span></div>{channel.id === "facebook" && metaMockMode ? <span className="dashboard-badge badge-blue mt-3">Demo Mode</span> : null}<p className="mt-3 text-sm leading-6 text-[var(--mid)]">{channel.description}</p>{connection?.external_account_name && channel.id !== "whatsapp" ? <p className="mt-3 text-sm font-semibold">{connection.external_account_name}</p> : null}{needsPageSelection ? <div className="mt-4 grid gap-2">{managedPages.map((page) => <button key={page.id} type="button" className="btn-primary w-full justify-center" disabled={working === `facebook-page-${page.id}`} onClick={() => selectFacebookPage(page.id)}>{working === `facebook-page-${page.id}` ? "Connecting..." : `Use ${page.name}`}</button>)}</div> : null}{channel.id === "whatsapp" ? <div className="mt-6 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-sm font-semibold text-[var(--mid)]">Catalog-ready support only</div> : channel.id === "online_store" ? <Link href="/dashboard/preview-studio" className="btn-secondary mt-6 w-full">Open preview</Link> : connected && channel.id === "instagram" ? <div className="mt-6 grid gap-2"><button type="button" className="btn-primary w-full justify-center" disabled={working === "verify-instagram"} onClick={verifyInstagram}>{working === "verify-instagram" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}{working === "verify-instagram" ? "Verifying..." : "Verify Instagram"}</button><button type="button" className="btn-secondary w-full" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>Disconnect</button></div> : connected ? <button type="button" className="btn-secondary mt-6 w-full" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>Disconnect</button> : isFailed ? <div className="mt-6 grid gap-2"><button type="button" className="btn-primary w-full justify-center" disabled={connecting} onClick={() => connect(channel.id)}>{connecting ? "Connecting..." : `Reconnect ${channel.id === "facebook" ? "Facebook" : channel.id === "instagram" ? "Instagram" : "Channel"}`}</button><button type="button" className="btn-secondary w-full" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>Reset</button></div> : needsPageSelection ? <button type="button" className="btn-secondary mt-6 w-full" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>Cancel selection</button> : <button type="button" className="btn-secondary mt-6 w-full" disabled={connecting} onClick={() => connect(channel.id)}>{connecting ? "Connecting..." : connectLabel}</button>}</section>;
-        })}</div>
-    </DashboardShell></AuthGate>;
+    const primaryChannels = channels.filter((c) => c.primary);
+    const secondaryChannels = channels.filter((c) => !c.primary);
+
+    const renderChannelCard = (channel) => {
+        const Icon = channel.icon;
+        const connection = connections.find((item) => item.channel === channel.id);
+        const status = channel.id === "whatsapp" ? "manual_setup" : connection?.status || (channel.primary ? "not_connected" : "manual_setup");
+        const connected = status === "connected";
+        const isFailed = status === "failed";
+        const needsPageSelection = channel.id === "facebook" && status === "page_selection_required";
+        const connecting = working === channel.id;
+        const connectLabel = channel.id === "facebook"
+            ? "Connect Facebook Page"
+            : channel.id === "instagram"
+                ? "Connect Instagram Business"
+                : "Connect Channel";
+        const managedPages = connection?.metadata?.managed_pages || [];
+        const badgeLabel = status === "not_connected" ? "Not Connected" : status === "page_selection_required" ? "Select Page" : prettyStatus(status);
+
+        return (
+            <section
+                key={channel.id}
+                className={`dashboard-panel flex flex-col justify-between p-5 sm:p-6 ${
+                    needsPageSelection
+                        ? "border-2 border-amber-400 ring-2 ring-amber-400/20"
+                        : connected && channel.primary
+                            ? "border-emerald-300"
+                            : ""
+                }`}
+            >
+                <div>
+                    <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                            <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                                connected
+                                    ? "bg-emerald-50 text-emerald-600"
+                                    : "bg-[var(--accent-light)] text-[var(--accent)]"
+                            }`}>
+                                <Icon className="h-5 w-5" />
+                            </span>
+                            <div>
+                                <h2 className="text-base font-extrabold text-[var(--ink)] sm:text-lg">{channel.name}</h2>
+                                {connection?.external_account_name && channel.id !== "whatsapp" ? (
+                                    <p className="text-xs font-bold text-emerald-700 sm:text-sm">{connection.external_account_name}</p>
+                                ) : null}
+                            </div>
+                        </div>
+                        <span className={`dashboard-badge shrink-0 ${connectionBadge(status)}`}>{badgeLabel}</span>
+                    </div>
+
+                    {channel.id === "facebook" && metaMockMode ? <span className="dashboard-badge badge-blue mt-3">Demo Mode</span> : null}
+                    <p className="mt-3 text-xs leading-5 text-[var(--mid)] sm:text-sm sm:leading-6">{channel.description}</p>
+
+                    {needsPageSelection ? (
+                        <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
+                            <p className="text-xs font-extrabold text-amber-950">Step 2: Tap your Facebook Page to finish connecting</p>
+                            <div className="mt-2.5 grid gap-2">
+                                {managedPages.map((page) => (
+                                    <button
+                                        key={page.id}
+                                        type="button"
+                                        className="btn-liquid w-full justify-center py-2.5 text-xs font-extrabold sm:text-sm"
+                                        disabled={working === `facebook-page-${page.id}`}
+                                        onClick={() => selectFacebookPage(page.id)}
+                                    >
+                                        {working === `facebook-page-${page.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                                        {working === `facebook-page-${page.id}` ? "Connecting..." : `Use "${page.name}"`}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ) : null}
+                </div>
+
+                <div className="mt-5">
+                    {channel.id === "whatsapp" ? (
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-center text-xs font-semibold text-[var(--mid)]">
+                            Direct 1-Tap WhatsApp Sharing Active on Every Product
+                        </div>
+                    ) : channel.id === "online_store" ? (
+                        <Link href="/dashboard/preview-studio" className="btn-secondary w-full justify-center">
+                            Open Online Store Preview
+                        </Link>
+                    ) : connected && channel.id === "instagram" ? (
+                        <div className="grid grid-cols-2 gap-2">
+                            <button type="button" className="btn-primary justify-center py-2.5 text-xs sm:text-sm" disabled={working === "verify-instagram"} onClick={verifyInstagram}>
+                                {working === "verify-instagram" ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                                {working === "verify-instagram" ? "Verifying..." : "Verify"}
+                            </button>
+                            <button type="button" className="btn-secondary justify-center py-2.5 text-xs sm:text-sm" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>
+                                Disconnect
+                            </button>
+                        </div>
+                    ) : connected ? (
+                        <button type="button" className="btn-secondary w-full justify-center py-2.5 text-xs sm:text-sm" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>
+                            Disconnect Facebook Page
+                        </button>
+                    ) : isFailed ? (
+                        <div className="space-y-2">
+                            <div className="grid grid-cols-2 gap-2">
+                                <button type="button" className="btn-liquid justify-center py-2.5 text-xs sm:text-sm" disabled={connecting} onClick={() => connect(channel.id)}>
+                                    {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                                    {connecting ? "Opening..." : `Reconnect`}
+                                </button>
+                                <button type="button" className="btn-secondary justify-center py-2.5 text-xs sm:text-sm" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>
+                                    Reset
+                                </button>
+                            </div>
+                            <a
+                                href={channel.id === "facebook" ? "https://www.facebook.com/settings?tab=business_tools" : "https://www.instagram.com/accounts/manage_access/"}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                                <ExternalLink className="h-3 w-3" />
+                                Switching account? Clear old {channel.id === "facebook" ? "Facebook" : "Instagram"} integration
+                            </a>
+                        </div>
+                    ) : needsPageSelection ? (
+                        <button type="button" className="btn-secondary w-full justify-center py-2 text-xs" disabled={working === channel.id} onClick={() => disconnect(channel.id)}>
+                            Cancel Selection
+                        </button>
+                    ) : (
+                        <button type="button" className="btn-liquid w-full justify-center py-3 text-sm font-extrabold" disabled={connecting} onClick={() => connect(channel.id)}>
+                            {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                            {connecting ? "Opening Secure Login..." : connectLabel}
+                        </button>
+                    )}
+                </div>
+            </section>
+        );
+    };
+
+    return (
+        <AuthGate allowedRoles="client">
+            <DashboardShell
+                role="client"
+                eyebrow="Channels"
+                title="Connections"
+                description="Connect your Instagram Business account and Facebook Page in 2 taps — works identically on Web, Mobile, and Android App."
+            >
+                <FeedbackMessage type={message.type} className="mb-4">{message.text}</FeedbackMessage>
+
+                {/* Primary Social Publishing Channels — Always First on Mobile & Web */}
+                <div className="grid gap-4 md:grid-cols-2">
+                    {primaryChannels.map(renderChannelCard)}
+                </div>
+
+                {/* Storefront & WhatsApp Sharing below */}
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    {secondaryChannels.map(renderChannelCard)}
+                </div>
+            </DashboardShell>
+        </AuthGate>
+    );
 }
 
 export function SyncCenterPage() {

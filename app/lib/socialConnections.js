@@ -299,6 +299,7 @@ export async function beginFacebookLogin(userId, origin) {
         scope: facebookPageScopes,
         return_scopes: "true",
         auth_type: "rerequest",
+        display: "page",
     });
     return `https://www.facebook.com/${facebookGraphVersion}/dialog/oauth?${params.toString()}`;
 }

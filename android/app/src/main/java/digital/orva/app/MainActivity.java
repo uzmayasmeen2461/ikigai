@@ -88,6 +88,16 @@ public class MainActivity extends BridgeActivity {
         WebView webView = getBridge().getWebView();
         WebSettings settings = webView.getSettings();
 
+        // Use standard mobile Chrome User-Agent (strip "; wv)" marker) so Meta / Facebook / Instagram
+        // OAuth renders the exact same clean web login flow as desktop & mobile Chrome without blocking WebView.
+        String defaultUa = settings.getUserAgentString();
+        if (defaultUa != null && !defaultUa.isEmpty()) {
+            String cleanUa = defaultUa
+                .replace("; wv)", ")")
+                .replace("Version/4.0 ", "");
+            settings.setUserAgentString(cleanUa);
+        }
+
         // Keep identical crisp UI even when phone system font size is set to Large/XL on Oppo/Vivo
         settings.setTextZoom(100);
         settings.setDomStorageEnabled(true);
@@ -206,7 +216,14 @@ public class MainActivity extends BridgeActivity {
         String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
         String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
 
-        // Handle tel:, mailto:, whatsapp:, tg:, market:, intent:
+        // Block Instagram/Facebook native-app scheme hijacks during OAuth so the user stays
+        // inside the unified web OAuth flow and returns seamlessly to /dashboard/connections.
+        if ("fb".equals(scheme) || "fbapi".equals(scheme) || "fbauth".equals(scheme)
+                || "fb-messenger".equals(scheme) || "instagram".equals(scheme) || "ig".equals(scheme)) {
+            return true;
+        }
+
+        // Handle tel:, mailto:, whatsapp:, tg:, market:, sms:
         if ("tel".equals(scheme) || "mailto".equals(scheme)
                 || "whatsapp".equals(scheme) || "tg".equals(scheme)
                 || "market".equals(scheme) || "sms".equals(scheme)) {
@@ -214,6 +231,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         if ("intent".equals(scheme)) {
+            String raw = uri.toString().toLowerCase();
+            // Do not let Meta OAuth redirect out into native IG/FB apps (breaks OAuth callback!)
+            if (raw.contains("com.instagram.android") || raw.contains("com.facebook.katana")
+                    || raw.contains("com.facebook.lite") || raw.contains("instagram.com")
+                    || raw.contains("facebook.com")) {
+                return true;
+            }
             try {
                 Intent parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
                 if (parsed != null) {
