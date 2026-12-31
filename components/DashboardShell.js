@@ -134,6 +134,7 @@ export function DashboardShell({
         if (effectiveRole !== "client") return navItems.slice(0, 4);
         const shortLabels = {
             Home: "Home",
+            "AI Prompt Studio": "AI Studio",
             Products: "Products",
             "Reel Studio": "Reels",
             "Carousel Studio": "Carousel",
@@ -427,11 +428,15 @@ export function DashboardShell({
             </div>
 
             {!keyboardOpen ? (
-                <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2.5 pb-[calc(env(safe-area-inset-bottom)+0.55rem)] lg:hidden">
+                <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-2 pb-[calc(env(safe-area-inset-bottom)+0.55rem)] lg:hidden">
                     <nav
                         aria-label="Mobile workspace navigation"
                         className={`liquid-dock pointer-events-auto mx-auto grid max-w-md gap-0.5 rounded-[1.4rem] p-1 ${
-                            mobileNavItems.length === 4 ? "grid-cols-4" : "grid-cols-5"
+                            mobileNavItems.length === 4
+                                ? "grid-cols-4"
+                                : mobileNavItems.length === 6
+                                    ? "grid-cols-6"
+                                    : "grid-cols-5"
                         }`}
                     >
                         {mobileNavItems.map((item) => {
@@ -441,13 +446,13 @@ export function DashboardShell({
                                 <Link
                                     key={item.href}
                                     href={item.href}
-                                    className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-bold leading-tight tracking-tight transition-all duration-200 active:scale-95 ${
+                                    className={`relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1.5 text-[9.5px] font-bold leading-tight tracking-tight transition-all duration-200 active:scale-95 ${
                                         active
                                             ? "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white shadow-[0_8px_18px_-6px_rgba(27,79,216,0.55),inset_0_1px_0_rgba(255,255,255,0.38)]"
                                             : "text-[var(--mid)] hover:bg-[var(--surface)] hover:text-[var(--ink)]"
                                     }`}
                                 >
-                                    <Icon className="h-[18px] w-[18px] shrink-0" />
+                                    <Icon className="h-[17px] w-[17px] shrink-0" />
                                     <span className="max-w-full truncate">
                                         {item.mobileLabel || item.label.replace(" Products", "").replace(" Studio", "")}
                                     </span>

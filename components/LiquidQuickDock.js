@@ -17,12 +17,20 @@ import {
     Smartphone,
     Sparkles,
     UsersRound,
+    Wand2,
     Wrench,
     X,
 } from "lucide-react";
 
 const roleActions = {
     client: [
+        {
+            label: "AI Prompt Studio",
+            hint: "Flyers & animated Reels",
+            href: "/dashboard/prompt-studio",
+            icon: Wand2,
+            tone: "from-blue-600 to-cyan-500",
+        },
         {
             label: "Upload Photos",
             hint: "AI inventory",

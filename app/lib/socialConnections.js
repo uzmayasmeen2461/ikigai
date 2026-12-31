@@ -497,6 +497,20 @@ export async function completeFacebookLogin({ code, state, origin }) {
         ? toISTISOString(new Date(Date.now() + expiresIn * 1000))
         : null;
 
+    // Seamless 1-tap UX: if the user manages exactly 1 Facebook Page with a valid Page token,
+    // connect it immediately instead of making them tap an extra page-selection step.
+    if (managedPages.length === 1 && managedPages[0]?.id && managedPages[0]?.access_token) {
+        return connectSelectedFacebookPage({
+            supabase,
+            userId: payload.userId,
+            connectionId: pending.id,
+            profile,
+            pages: managedPages,
+            selectedPageId: managedPages[0].id,
+            tokenExpiresAt,
+        });
+    }
+
     const publicPages = sanitizeManagedPages(managedPages);
     const { data: connection, error } = await supabase
         .from("social_connections")

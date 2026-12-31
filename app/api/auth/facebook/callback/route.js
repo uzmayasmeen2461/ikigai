@@ -31,8 +31,11 @@ export async function GET(request) {
     }
 
     try {
-        await completeFacebookLogin({ code, state, origin: url.origin });
-        return redirectToConnections(request, "select_page");
+        const connection = await completeFacebookLogin({ code, state, origin: url.origin });
+        return redirectToConnections(
+            request,
+            connection?.status === "connected" ? "connected" : "select_page"
+        );
     } catch (error) {
         await markFacebookConnectionFailed(state, error.message);
         return redirectToConnections(request, "failed", error.message || "Could not connect Facebook.");
