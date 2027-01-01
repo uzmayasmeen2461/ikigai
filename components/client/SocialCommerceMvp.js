@@ -1238,7 +1238,7 @@ export function ConnectionsPage() {
         Object.values(timeoutRef.current).forEach((timeoutId) => window.clearTimeout(timeoutId));
     }, []);
 
-    const connect = async (channel) => {
+    const connect = async (channel, { forceSwitch = false } = {}) => {
         setWorking(channel);
         setConnection({ channel, status: "connecting" });
         setMessage({ type: "", text: "" });
@@ -1259,7 +1259,7 @@ export function ConnectionsPage() {
                 : channel === "facebook"
                     ? "/api/auth/facebook/login"
                     : channel === "instagram"
-                        ? "/api/auth/instagram/login"
+                        ? `/api/auth/instagram/login${forceSwitch ? "?switch=1" : ""}`
                     : `/api/meta/login?channel=${channel}`;
             const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal });
             const result = await readJson(response);
@@ -1466,10 +1466,25 @@ export function ConnectionsPage() {
                             Cancel Selection
                         </button>
                     ) : (
-                        <button type="button" className="btn-liquid w-full justify-center py-3 text-sm font-extrabold" disabled={connecting} onClick={() => connect(channel.id)}>
-                            {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                            {connecting ? "Opening Secure Login..." : connectLabel}
-                        </button>
+                        <div className="space-y-2">
+                            <button type="button" className="btn-liquid w-full justify-center py-3 text-sm font-extrabold" disabled={connecting} onClick={() => connect(channel.id)}>
+                                {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                                {connecting ? "Opening Approval Screen..." : connectLabel}
+                            </button>
+                            {channel.id === "instagram" ? (
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--mid)]">
+                                    <span>Shows your Instagram page → tap <strong>Allow</strong>.</span>
+                                    <button
+                                        type="button"
+                                        disabled={connecting}
+                                        onClick={() => connect("instagram", { forceSwitch: true })}
+                                        className="cursor-pointer font-bold text-[var(--accent)] hover:underline"
+                                    >
+                                        Use different IG account
+                                    </button>
+                                </div>
+                            ) : null}
+                        </div>
                     )}
                 </div>
             </section>

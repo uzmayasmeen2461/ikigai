@@ -115,13 +115,18 @@ public class MainActivity extends BridgeActivity {
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
 
-        // Handle external app links (WhatsApp, Telegram, Phone, Email, Play Store) cleanly
+        // Handle OAuth & app URLs strictly inside ORVA WebView, and external app links cleanly
         webView.setWebViewClient(new BridgeWebViewClient(getBridge()) {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request != null ? request.getUrl() : null;
-                if (uri != null && handleExternalUri(uri)) {
-                    return true;
+                if (uri != null) {
+                    if (isInAppAllowedUri(uri)) {
+                        return false; // Always keep ORVA, Instagram, Facebook & Meta OAuth inside ORVA!
+                    }
+                    if (handleExternalUri(view, uri)) {
+                        return true;
+                    }
                 }
                 return super.shouldOverrideUrlLoading(view, request);
             }
@@ -129,8 +134,14 @@ public class MainActivity extends BridgeActivity {
             @Override
             @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url != null && handleExternalUri(Uri.parse(url))) {
-                    return true;
+                if (url != null) {
+                    Uri uri = Uri.parse(url);
+                    if (isInAppAllowedUri(uri)) {
+                        return false;
+                    }
+                    if (handleExternalUri(view, uri)) {
+                        return true;
+                    }
                 }
                 return super.shouldOverrideUrlLoading(view, url);
             }
@@ -212,7 +223,24 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    private boolean handleExternalUri(Uri uri) {
+    private boolean isInAppAllowedUri(Uri uri) {
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+        if (!"https".equals(scheme) && !"http".equals(scheme)) return false;
+
+        return host.equals("orva.digital") || host.endsWith(".orva.digital")
+                || host.equals("instagram.com") || host.endsWith(".instagram.com")
+                || host.equals("facebook.com") || host.endsWith(".facebook.com")
+                || host.equals("meta.com") || host.endsWith(".meta.com")
+                || host.equals("fbcdn.net") || host.endsWith(".fbcdn.net")
+                || host.equals("cdninstagram.com") || host.endsWith(".cdninstagram.com")
+                || host.equals("fbsbx.com") || host.endsWith(".fbsbx.com")
+                || host.endsWith(".supabase.co")
+                || host.equals("accounts.google.com")
+                || host.equals("razorpay.com") || host.endsWith(".razorpay.com");
+    }
+
+    private boolean handleExternalUri(WebView view, Uri uri) {
         String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
         String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
 
@@ -236,6 +264,15 @@ public class MainActivity extends BridgeActivity {
             if (raw.contains("com.instagram.android") || raw.contains("com.facebook.katana")
                     || raw.contains("com.facebook.lite") || raw.contains("instagram.com")
                     || raw.contains("facebook.com")) {
+                try {
+                    Intent parsed = Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME);
+                    String fallback = parsed != null ? parsed.getStringExtra("browser_fallback_url") : null;
+                    if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://")) && view != null) {
+                        view.loadUrl(fallback);
+                    }
+                } catch (Exception ignored) {
+                    // Stay on current OAuth page
+                }
                 return true;
             }
             try {

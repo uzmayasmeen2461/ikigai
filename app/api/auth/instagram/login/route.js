@@ -14,7 +14,8 @@ export async function GET(request) {
 
     try {
         const url = new URL(request.url);
-        const authorizationUrl = await beginInstagramLogin(user.id, url.origin);
+        const forceSwitch = url.searchParams.get("switch") === "1";
+        const authorizationUrl = await beginInstagramLogin(user.id, url.origin, { forceSwitch });
         return NextResponse.json({ authorization_url: authorizationUrl });
     } catch (error) {
         return NextResponse.json({ error: error.message || "Could not start Instagram Business Login." }, { status: 500 });

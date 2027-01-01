@@ -304,7 +304,7 @@ export async function beginFacebookLogin(userId, origin) {
     return `https://www.facebook.com/${facebookGraphVersion}/dialog/oauth?${params.toString()}`;
 }
 
-export async function beginInstagramLogin(userId, origin) {
+export async function beginInstagramLogin(userId, origin, { forceSwitch = false } = {}) {
     const { appId } = requireInstagramConfig();
     const supabase = createSupabaseServiceRole();
     const nonce = randomBytes(24).toString("hex");
@@ -331,8 +331,10 @@ export async function beginInstagramLogin(userId, origin) {
         scope: instagramScopes,
         state,
         enable_fb_login: "0",
-        force_authentication: "1",
     });
+    if (forceSwitch) {
+        params.set("force_authentication", "1");
+    }
     return `https://www.instagram.com/oauth/authorize?${params.toString()}`;
 }
 
