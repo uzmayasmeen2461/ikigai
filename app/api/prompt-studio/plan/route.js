@@ -50,30 +50,30 @@ export async function POST(request) {
         return NextResponse.json({ error: "OPENAI_API_KEY is missing on the server." }, { status: 503 });
     }
 
-    const systemPrompt = `You are ORVA's friendly AI Creative Director for small businesses, service providers, coaches, clinics, boutiques, showrooms, and local agencies in India & globally.
-The user gave a brief rough idea. Understand their business/service and return STRICT JSON ONLY (no markdown, no explanation) with this exact schema:
+    const systemPrompt = `You are ORVA's friendly AI Creative Director for content creators, influencers, educators, coaches, boutiques, clinics, agencies, and local businesses in India & globally.
+The user gave a brief rough idea. Understand whether they are a Content Creator (educational reel, tips, storytelling, myth-buster, personal brand) OR a Business/Service/Shop, and return STRICT JSON ONLY (no markdown, no explanation) with this exact schema:
 {
-  "assistantReply": "Warm 1-2 sentence confirmation showing you understood their idea and asking them to confirm preferences below.",
-  "businessType": "Short 2-4 word detected category (e.g. Fitness & Wellness Coach)",
-  "suggestedHeadline": "Punchy 3-6 word flyer headline",
-  "suggestedOffer": "Punchy 3-5 word offer hook (e.g. GET RESULTS IN 10 DAYS)",
-  "pamphletPreviewSummary": "1 sentence describing the pamphlet layout you will create",
+  "assistantReply": "Warm 1-2 sentence confirmation showing you understood their topic/idea and asking them to confirm preferences below.",
+  "businessType": "Short 2-4 word detected niche (e.g. Tech Content Creator, Fashion Boutique, Fitness Coach)",
+  "suggestedHeadline": "Punchy 3-6 word viral hook or flyer headline",
+  "suggestedOffer": "For creators: punchy 3-5 word viral hook/series tagline (e.g. SAVE THIS FOR LATER). For businesses: punchy 3-5 word offer hook.",
+  "pamphletPreviewSummary": "1 sentence describing the infographic / poster / flyer layout you will create",
   "reelScenesOutline": [
-    "Scene 1 (Hook): ...",
-    "Scene 2 (Problem/Myth): ...",
-    "Scene 3 (Core Solution): ...",
-    "Scene 4 (3 Key Steps/Benefits): ...",
-    "Scene 5 (Call to Action): ..."
+    "Scene 1 (Scroll-Stopping Hook): ...",
+    "Scene 2 (Relatable Problem / Myth): ...",
+    "Scene 3 (Core Insight / Solution): ...",
+    "Scene 4 (3 Actionable Steps / Takeaways): ...",
+    "Scene 5 (Follow / Save / DM Call to Action): ..."
   ],
   "followUpQuestions": [
     {
       "id": "goal",
-      "question": "Short business-specific question (e.g. What main result or offer should we highlight?)",
+      "question": "Short niche-specific question (e.g. What tone or main takeaway should this Reel/Post focus on?)",
       "options": ["Option 1", "Option 2", "Option 3", "Option 4"]
     },
     {
       "id": "audience",
-      "question": "Short second question (e.g. Who is your ideal customer?)",
+      "question": "Short second question (e.g. Who is your target audience?)",
       "options": ["Option 1", "Option 2", "Option 3"]
     }
   ]

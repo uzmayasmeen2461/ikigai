@@ -127,7 +127,11 @@ export async function POST(request) {
     const needPamphlet = outputType === "both" || outputType === "pamphlet";
     const needReel = outputType === "both" || outputType === "reel";
 
-    const systemPrompt = `You are ORVA's expert Marketing Creative Engine. Generate STRICT JSON ONLY (no markdown) for a professional business Pamphlet AND/OR 5-scene viral 2D Motion-Graphics Explainer Reel.
+    const systemPrompt = `You are ORVA's expert Marketing & Creator Content Engine. Generate STRICT JSON ONLY (no markdown) for a professional Infographic/Poster/Pamphlet AND/OR a 5-scene viral 2D Motion-Graphics Explainer Reel.
+
+Audience awareness:
+- If the prompt is from a Content Creator, Influencer, Educator, or Storyteller (tips, habits, AI tools, finance, myth-busting, motivation, creator growth, personal brand): write viral, value-packed educational/storytelling content — make the flyer a clean saveable Cheat-Sheet / Infographic poster (Key Tips + Mistakes to Avoid) and make Scene 5's CTA "Follow & Save for More" (or "DM for Collabs" if media kit).
+- If the prompt is from a Business, Boutique, Coach, Clinic, Agency, or Local Shop: write high-converting promotional copy highlighting their services, benefits, and direct contact CTA.
 
 Language rules:
 - If language is "English": clear, punchy Indian/global commercial English.

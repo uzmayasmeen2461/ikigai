@@ -346,6 +346,7 @@ export async function renderPamphletToDataUrl(pamphlet, brand = {}, themeId = "v
     const businessName = String(brand.shopName || "").trim() || "Your Business Name";
     const contactName = String(brand.contactName || "").trim();
     const phoneText = String(brand.whatsapp || brand.phone || "").trim();
+    const isPhoneNumber = /\d{6,}/.test(phoneText);
     const websiteText = String(brand.website || "").trim().replace(/^https?:\/\//i, "");
     const addrText = [brand.address, brand.city].filter(Boolean).join(", ");
 
@@ -365,7 +366,7 @@ export async function renderPamphletToDataUrl(pamphlet, brand = {}, themeId = "v
 
     if (phoneText || websiteText) {
         const contactParts = [
-            phoneText ? `📞 ${phoneText}` : "",
+            phoneText ? (isPhoneNumber ? `📞 ${phoneText}` : `✦ ${phoneText}`) : "",
             websiteText ? `🌐 ${websiteText}` : "",
         ].filter(Boolean).join("   ·   ");
         ctx.fillStyle = "#0f172a";
@@ -376,7 +377,7 @@ export async function renderPamphletToDataUrl(pamphlet, brand = {}, themeId = "v
     } else {
         ctx.fillStyle = "#64748b";
         ctx.font = "700 22px Inter, Arial, sans-serif";
-        ctx.fillText("📞 Add your WhatsApp / Website in Edit Text", textX, lineY);
+        ctx.fillText("Add your Handle / WhatsApp / Website in Edit Text", textX, lineY);
         lineY += 30;
     }
 
@@ -658,10 +659,11 @@ export async function renderExplainerReelBlob(reel, brand = {}, themeId = "vibra
             const primaryLine = clientName || clientPhone || "DM Us to Get Started";
             ctx.fillText(String(primaryLine).slice(0, 28), W / 2, ctaY + 84);
 
-            // Secondary contact line: Client Phone &/or Website
+            // Secondary contact line: Client Phone/Handle &/or Website
             if (hasSubLine) {
+                const isReelPhone = /\d{6,}/.test(clientPhone);
                 const subContact = [
-                    clientName && clientPhone ? `📞 ${clientPhone}` : "",
+                    clientName && clientPhone ? `${isReelPhone ? "📞" : "✦"} ${clientPhone}` : "",
                     clientWebsite ? `🌐 ${clientWebsite}` : "",
                 ].filter(Boolean).join("  ·  ");
                 ctx.fillStyle = "#e2e8f0";

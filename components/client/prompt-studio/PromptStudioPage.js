@@ -37,11 +37,42 @@ const VOICE_OPTIONS = [
     { id: "onyx", label: "Deep & Warm", tag: "Male" },
 ];
 
-const EXAMPLE_PROMPTS = [
-    "Fitness & weight-loss coach — morning workouts, personalized diet plan, 10-day weight loss challenge",
-    "Dental & smile care clinic — painless root canal, teeth whitening, free checkup camp this week",
-    "Umrah & Hajj travel agency — 15-day economy & 5-star packages with visa, flights & hotel near Haram",
-    "Home-based bakery & custom cakes — eggless designer birthday cakes, same-day delivery",
+const CREATOR_PROMPTS = [
+    {
+        tag: "Viral Explainer Reel",
+        text: "Content creator reel: 3 simple morning habits that double your focus and daily energy — punchy Hinglish explainer with 3 actionable steps and Follow for more CTA",
+    },
+    {
+        tag: "Tech / AI Tips",
+        text: "Content creator educational post & reel: Top 3 free AI tools every student, creator, and freelancer should use to save 10 hours a week",
+    },
+    {
+        tag: "Myth vs Reality",
+        text: "Instagram growth creator reel: Biggest myth about growing from 0 to 10K followers — and the 3-step consistent posting formula that actually works",
+    },
+    {
+        tag: "Brand Collab / Media Kit",
+        text: "Content creator collaboration poster & promo reel: Lifestyle & tech creator open for brand sponsorships, product reviews, and Instagram reels — DM for collab rates",
+    },
+];
+
+const BUSINESS_PROMPTS = [
+    {
+        tag: "Boutique & Fashion",
+        text: "Ethnic & designer boutique in Hyderabad — festive kurtis, bridal lehengas, custom stitching, and new weekend collection offer",
+    },
+    {
+        tag: "Fitness & Wellness",
+        text: "Fitness & weight-loss coach — morning workouts, personalized home diet plan, 10-day weight loss challenge",
+    },
+    {
+        tag: "Clinic & Healthcare",
+        text: "Dental & smile care clinic — painless root canal, teeth whitening, free checkup camp this week",
+    },
+    {
+        tag: "Travel & Bakery",
+        text: "Umrah & Hajj travel agency — 15-day economy & 5-star packages with visa, flights & hotel near Haram",
+    },
 ];
 
 function dataUrlToFile(dataUrl, filename) {
@@ -56,6 +87,7 @@ function dataUrlToFile(dataUrl, filename) {
 
 export function PromptStudioPage() {
     const [stage, setStage] = useState(1); // 1 = Idea Prompt, 2 = AI Questions & Consent, 3 = Result & Save/Publish
+    const [templateTab, setTemplateTab] = useState("creator"); // "creator" | "business"
     const [prompt, setPrompt] = useState("");
     const [planning, setPlanning] = useState(false);
     const [generating, setGenerating] = useState(false);
@@ -599,39 +631,70 @@ export function PromptStudioPage() {
                             </span>
                             <div>
                                 <h2 className="text-base font-extrabold text-[var(--ink)] sm:text-xl">
-                                    No product photos? Just type your idea!
+                                    Type ANY idea — for Content Creators, Boutiques, Services &amp; Shops!
                                 </h2>
                                 <p className="mt-1 text-xs leading-5 text-[var(--mid)] sm:text-sm">
-                                    Works for any service or business — fitness trainers, clinics, salons, travel agencies, coaching centers, real estate, or shops. ORVA will ask 2 quick questions before creating your Pamphlet &amp; Reel.
+                                    Write anything in your own words (a viral reel topic, educational tips, brand collab, boutique offer, or service). ORVA asks 2 quick questions before creating your Infographic/Flyer &amp; Animated Voiceover Reel.
                                 </p>
                             </div>
                         </div>
 
                         <form onSubmit={handleUnderstandIdea} className="mt-5 space-y-4">
                             <div>
-                                <label className="field-label">Describe your service, offer, or product idea</label>
+                                <label className="field-label">Your topic, reel idea, service, or product (type anything freely)</label>
                                 <textarea
                                     rows={4}
                                     value={prompt}
                                     onChange={(e) => setPrompt(e.target.value)}
-                                    placeholder="Example: I am a fitness & nutrition coach in Kolkata. I offer morning workouts, personalized diet plans, and a 10-day weight loss challenge from home..."
+                                    placeholder="Example: 3 simple habits to grow faster on Instagram in 2027... OR: Designer ethnic boutique in Hyderabad launching festive collection..."
                                     className="form-field text-sm leading-6"
                                 />
                             </div>
 
                             <div>
-                                <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
-                                    Or tap a quick example to test:
-                                </p>
-                                <div className="grid gap-2 sm:grid-cols-2">
-                                    {EXAMPLE_PROMPTS.map((ex) => (
+                                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">
+                                        Quick Starter Templates (or type anything above):
+                                    </p>
+                                    <div className="inline-flex rounded-full border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs font-bold">
                                         <button
-                                            key={ex}
                                             type="button"
-                                            onClick={() => setPrompt(ex)}
-                                            className="cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left text-xs font-medium text-[var(--ink3)] transition hover:border-blue-400 hover:bg-[var(--accent-light)]"
+                                            onClick={() => setTemplateTab("creator")}
+                                            className={`cursor-pointer rounded-full px-3 py-1 transition ${
+                                                templateTab === "creator"
+                                                    ? "bg-[var(--accent)] text-white shadow-sm"
+                                                    : "text-[var(--mid)] hover:text-[var(--ink)]"
+                                            }`}
                                         >
-                                            {ex}
+                                            Content Creators
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setTemplateTab("business")}
+                                            className={`cursor-pointer rounded-full px-3 py-1 transition ${
+                                                templateTab === "business"
+                                                    ? "bg-[var(--accent)] text-white shadow-sm"
+                                                    : "text-[var(--mid)] hover:text-[var(--ink)]"
+                                            }`}
+                                        >
+                                            Shops &amp; Services
+                                        </button>
+                                    </div>
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                    {(templateTab === "creator" ? CREATOR_PROMPTS : BUSINESS_PROMPTS).map((ex) => (
+                                        <button
+                                            key={ex.tag}
+                                            type="button"
+                                            onClick={() => setPrompt(ex.text)}
+                                            className="cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-left transition hover:border-blue-400 hover:bg-[var(--accent-light)]"
+                                        >
+                                            <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                                                {ex.tag}
+                                            </span>
+                                            <span className="mt-0.5 block text-xs font-medium text-[var(--ink3)]">
+                                                {ex.text}
+                                            </span>
                                         </button>
                                     ))}
                                 </div>
@@ -772,28 +835,28 @@ export function PromptStudioPage() {
                             {/* Offer Hook + Brand Footer Info */}
                             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
                                 <p className="text-xs font-extrabold uppercase tracking-wider text-[var(--accent)]">
-                                    Your Business Details (Highlighted on Flyer &amp; Reel CTA)
+                                    Your Creator / Business Branding (Highlighted on Poster &amp; Reel CTA)
                                 </p>
                                 <p className="mt-0.5 text-[11px] text-[var(--mid)]">
-                                    Your business name, WhatsApp number, and website will be prominently shown so customers contact YOU directly.
+                                    Shown prominently so viewers follow, DM, or contact YOU directly.
                                 </p>
                                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                                     <div>
-                                        <label className="field-label text-[11px]">Your Business / Brand Name *</label>
+                                        <label className="field-label text-[11px]">Creator Name / Brand Name *</label>
                                         <input
                                             className="form-field py-2 text-xs"
                                             value={brand.shopName}
                                             onChange={(e) => setBrand((p) => ({ ...p, shopName: e.target.value }))}
-                                            placeholder="e.g. WAKE2FIT Wellness / Roshan Libas"
+                                            placeholder="e.g. @rahulcreates / Roshan Libas"
                                         />
                                     </div>
                                     <div>
-                                        <label className="field-label text-[11px]">WhatsApp / Phone Number *</label>
+                                        <label className="field-label text-[11px]">Instagram Handle / WhatsApp / CTA *</label>
                                         <input
                                             className="form-field py-2 text-xs"
                                             value={brand.whatsapp || brand.phone}
                                             onChange={(e) => setBrand((p) => ({ ...p, whatsapp: e.target.value, phone: e.target.value }))}
-                                            placeholder="+91 98765 43210"
+                                            placeholder="e.g. Follow @rahulcreates OR +91 98765 43210"
                                         />
                                     </div>
                                     <div>
