@@ -1266,7 +1266,22 @@ export function ConnectionsPage() {
             if (!response.ok) throw new Error(result.error || "Could not connect channel.");
             if (result.authorization_url) {
                 redirecting = true;
-                window.location.assign(result.authorization_url);
+                const ua = typeof window !== "undefined" ? window.navigator.userAgent || "" : "";
+                const isAndroidWebOrPwa = /android/i.test(ua) && !Boolean(window.Capacitor?.isNativePlatform?.());
+                let targetUrl = result.authorization_url;
+                if (isAndroidWebOrPwa && (channel === "instagram" || channel === "facebook")) {
+                    try {
+                        const parsed = new URL(result.authorization_url);
+                        const hostPathQuery = `${parsed.host}${parsed.pathname}${parsed.search}`;
+                        const fallback = encodeURIComponent(result.authorization_url);
+                        // Force Android Chrome to open Meta web OAuth directly so Android App Links
+                        // never hijack the flow into the native Instagram / Facebook app.
+                        targetUrl = `intent://${hostPathQuery}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${fallback};end`;
+                    } catch {
+                        targetUrl = result.authorization_url;
+                    }
+                }
+                window.location.assign(targetUrl);
                 return;
             }
             clearConnectionTimeout(channel);
