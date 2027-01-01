@@ -47,14 +47,18 @@ jobs:
         id: keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PWD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > android/app/orva-upload.jks
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KS_PWD" ] && [ -n "$KS_ALIAS" ] && [ -n "$KS_KEY_PWD" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n\t ' | base64 --decode > android/app/orva-upload.jks
+            ls -lh android/app/orva-upload.jks
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Keystore decoded — release AAB will be signed for Google Play."
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "No ANDROID_KEYSTORE_BASE64 secret found — building debug APK and unsigned release AAB."
+            echo "Missing one or more GitHub Secrets: ANDROID_KEYSTORE_BASE64(${#KEYSTORE_B64} chars), ANDROID_KEYSTORE_PASSWORD(${#KS_PWD} chars), ANDROID_KEY_ALIAS(${#KS_ALIAS} chars), ANDROID_KEY_PASSWORD(${#KS_KEY_PWD} chars)."
           fi
 
       - name: Build Debug APK (Direct Phone Install)
@@ -77,6 +81,10 @@ jobs:
           ORVA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           ./gradlew bundleRelease --no-daemon
+          if [ "${{ steps.keystore.outputs.signed }}" = "true" ]; then
+            echo "Verifying AAB signature..."
+            jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+          fi
 
       - name: Upload ORVA Debug APK (Test on Android phone right now)
         uses: actions/upload-artifact@v4
