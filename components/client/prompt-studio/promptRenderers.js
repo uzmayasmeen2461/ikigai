@@ -606,29 +606,50 @@ export async function renderExplainerReelBlob(reel, brand = {}, themeId = "vibra
                 ctx.restore();
             });
         } else if (slot.img) {
-            const bobY = Math.sin(localT * 2.4) * 9;
-            const zoom = 0.96 + 0.05 * progress;
-            const cardSize = 480;
+            const bobY = Math.sin(localT * 2.2) * 7;
+            const zoom = 0.98 + 0.06 * progress;
+            const cardW = 540;
+            const cardH = 540;
             const cx = W / 2;
-            const cy = 585 + bobY;
+            const cy = 578 + bobY;
 
             ctx.save();
             ctx.translate(cx, cy);
             ctx.scale(zoom, zoom);
-            roundRectPath(ctx, -cardSize / 2, -cardSize / 2, cardSize, cardSize, 42);
+            roundRectPath(ctx, -cardW / 2, -cardH / 2, cardW, cardH, 42);
             ctx.fillStyle = "#ffffff";
-            ctx.shadowColor = "rgba(0,0,0,0.24)";
-            ctx.shadowBlur = 32;
+            ctx.shadowColor = "rgba(0,0,0,0.28)";
+            ctx.shadowBlur = 34;
             ctx.shadowOffsetY = 16;
             ctx.fill();
             ctx.shadowBlur = 0;
             ctx.clip();
 
-            const scImg = Math.min((cardSize - 32) / slot.img.width, (cardSize - 32) / slot.img.height);
+            // Fill smoothly for rich Pixar-3D AI Avatar frames while keeping clean framing
+            const scImg = Math.max(cardW / slot.img.width, cardH / slot.img.height);
             const dw = slot.img.width * scImg;
             const dh = slot.img.height * scImg;
             ctx.drawImage(slot.img, -dw / 2, -dh / 2, dw, dh);
             ctx.restore();
+
+            // Subtle animated live-presenter voice waveform pill at bottom of Avatar card
+            if (slot.audio) {
+                ctx.save();
+                const waveW = 112;
+                const waveH = 28;
+                const wx = W / 2 - waveW / 2;
+                const wy = cy + cardH / 2 - 44;
+                roundRectPath(ctx, wx, wy, waveW, waveH, 14);
+                ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+                ctx.fill();
+                for (let b = 0; b < 7; b += 1) {
+                    const barH = 6 + Math.abs(Math.sin(localT * 9 + b * 1.1)) * 12;
+                    ctx.fillStyle = "#38bdf8";
+                    roundRectPath(ctx, wx + 18 + b * 12, wy + (waveH - barH) / 2, 5, barH, 3);
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
         }
 
         // Extra CTA Contact Card on Final Scene — Always highlights the CLIENT's business, never ORVA!

@@ -241,6 +241,11 @@ export function DashboardShell({
         const base = href.split("#")[0];
         if (href.includes("?")) return activeHref === href;
         if (href.includes("#")) return activeHref === href;
+        // Root workspace hubs ("/dashboard", "/admin", "/partner", "/worker") must match exact path
+        // so Home is never double-highlighted when viewing sub-pages like AI Studio or Products.
+        if (["/dashboard", "/admin", "/partner", "/worker"].includes(base)) {
+            return pathname === base && !activeHref.includes("#") && !activeHref.includes("?");
+        }
         return (pathname === base || pathname.startsWith(`${base}/`)) && !activeHref.includes("#") && !activeHref.includes("?");
     };
 

@@ -15,9 +15,10 @@ function extractJson(text = "") {
     return JSON.parse(cleaned);
 }
 
-async function generateVectorArt(prompt) {
-    const safePrompt =
-        `Clean flat 2D modern commercial vector illustration, vibrant editorial colors, crisp shapes on a pure clean solid white background, strictly NO text, NO words, NO letters, NO numbers, NO watermarks anywhere: ${prompt}`;
+async function generateSceneArt(prompt, visualStyle = "avatar") {
+    const stylePrefix = visualStyle === "avatar"
+        ? "Warm expressive Pixar-3D style friendly Indian AI avatar presenter / character illustration in a bright, clean, modern commercial setting, appealing lighting, vivid colors, welcoming smile, strictly NO text, NO words, NO letters, NO numbers, NO watermarks anywhere: "
+        : "Clean flat 2D modern commercial vector illustration, vibrant editorial colors, crisp shapes on a pure clean solid white background, strictly NO text, NO words, NO letters, NO numbers, NO watermarks anywhere: ";
 
     const res = await fetch("https://api.openai.com/v1/images/generations", {
         method: "POST",
@@ -29,12 +30,11 @@ async function generateVectorArt(prompt) {
             model: "gpt-image-2",
             size: "1024x1024",
             quality: "low",
-            prompt: safePrompt,
+            prompt: `${stylePrefix}${prompt}`,
         }),
     });
 
     if (!res.ok) {
-        // Soft fallback to null so generation never crashes if one illustration hits a limit
         return "";
     }
 
@@ -55,19 +55,60 @@ async function generateVectorArt(prompt) {
     return "";
 }
 
-const ALLOWED_VOICES = new Set(["sage", "shimmer", "nova", "alloy", "echo", "onyx"]);
+const ALLOWED_VOICES = new Set(["elizabeth", "shimmer", "sage", "nova", "alloy", "echo", "onyx"]);
 
-async function generateSceneVoiceover(text, language = "Hinglish", voice = "sage") {
+async function generateElevenLabsVoice(text) {
+    const apiKey = process.env.ELEVENLABS_API_KEY;
+    if (!apiKey) return "";
+    // Default ElevenLabs calm female Elizabeth / Rachel-style voice ID (overrideable via env)
+    const voiceId = process.env.ELEVENLABS_ELIZABETH_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
+    try {
+        const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
+            method: "POST",
+            headers: {
+                "xi-api-key": apiKey,
+                "Content-Type": "application/json",
+                Accept: "audio/mpeg",
+            },
+            body: JSON.stringify({
+                text,
+                model_id: "eleven_multilingual_v2",
+                voice_settings: {
+                    stability: 0.65,
+                    similarity_boost: 0.78,
+                    style: 0.25,
+                    use_speaker_boost: true,
+                },
+            }),
+        });
+        if (!res.ok) return "";
+        const buf = Buffer.from(await res.arrayBuffer());
+        return `data:audio/mpeg;base64,${buf.toString("base64")}`;
+    } catch {
+        return "";
+    }
+}
+
+async function generateSceneVoiceover(text, language = "Hinglish", voice = "elizabeth") {
     const clean = String(text || "").trim();
     if (!clean) return "";
-    const safeVoice = ALLOWED_VOICES.has(String(voice || "").toLowerCase()) ? String(voice).toLowerCase() : "sage";
+    const requested = ALLOWED_VOICES.has(String(voice || "").toLowerCase()) ? String(voice).toLowerCase() : "elizabeth";
+
+    // If Elizabeth is chosen and ELEVENLABS_API_KEY is configured, use ElevenLabs directly!
+    if (requested === "elizabeth" && process.env.ELEVENLABS_API_KEY) {
+        const elevenAudio = await generateElevenLabsVoice(clean);
+        if (elevenAudio) return elevenAudio;
+    }
+
+    // Ultra-calm velvety female fallback ("shimmer") for Elizabeth when using OpenAI TTS
+    const openaiVoice = requested === "elizabeth" ? "shimmer" : requested;
 
     const instructions =
         language === "Hindi"
-            ? "Speak in a calm, warm, pleasant, soothing Indian Hindi voice at a relaxed, clear, natural conversational pace — gentle and enjoyable to listen to."
+            ? "Voice: calm, soft, velvety, pleasant female presenter like Elizabeth. Tone: warm, gentle, reassuring, natural Indian Hindi. Pace: relaxed, smooth, clear, never harsh or rushed."
             : language === "Hinglish"
-                ? "Speak in a calm, warm, pleasant Indian Hinglish voice (smooth natural mix of Hindi and English) at a clear, unhurried, friendly pace — never rushed or shouting."
-                : "Speak in a calm, warm, pleasant, refined presenter voice at a smooth, relaxed, crystal-clear conversational pace — gentle and trustworthy.";
+                ? "Voice: calm, soft, velvety, pleasant female presenter like Elizabeth. Tone: warm, friendly, soothing Indian Hinglish (natural mix of Hindi and English). Pace: relaxed, unhurried, crystal-clear, enjoyable to listen to."
+                : "Voice: calm, soft, velvety, refined female presenter like Elizabeth. Tone: warm, poised, trustworthy, gentle smile in voice. Pace: smooth, relaxed, crystal-clear.";
 
     const res = await fetch("https://api.openai.com/v1/audio/speech", {
         method: "POST",
@@ -77,7 +118,7 @@ async function generateSceneVoiceover(text, language = "Hinglish", voice = "sage
         },
         body: JSON.stringify({
             model: "gpt-4o-mini-tts",
-            voice: safeVoice,
+            voice: openaiVoice,
             input: clean,
             instructions,
             response_format: "mp3",
@@ -103,7 +144,8 @@ export async function POST(request) {
     const prompt = String(body.prompt || "").trim();
     const outputType = ["both", "pamphlet", "reel"].includes(body.outputType) ? body.outputType : "both";
     const language = ["English", "Hinglish", "Hindi"].includes(body.language) ? body.language : "Hinglish";
-    const voice = ALLOWED_VOICES.has(String(body.voice || "").toLowerCase()) ? String(body.voice).toLowerCase() : "sage";
+    const voice = ALLOWED_VOICES.has(String(body.voice || "").toLowerCase()) ? String(body.voice).toLowerCase() : "elizabeth";
+    const visualStyle = body.visualStyle === "motion" ? "motion" : "avatar";
     const theme = String(body.theme || "vibrant_green");
     const offer = String(body.offer || "").trim();
     const answers = body.answers || {};
@@ -129,9 +171,13 @@ export async function POST(request) {
 
     const systemPrompt = `You are ORVA's expert Marketing & Creator Content Engine. Generate STRICT JSON ONLY (no markdown) for a professional Infographic/Poster/Pamphlet AND/OR a 5-scene viral 2D Motion-Graphics Explainer Reel.
 
-Audience awareness:
-- If the prompt is from a Content Creator, Influencer, Educator, or Storyteller (tips, habits, AI tools, finance, myth-busting, motivation, creator growth, personal brand): write viral, value-packed educational/storytelling content — make the flyer a clean saveable Cheat-Sheet / Infographic poster (Key Tips + Mistakes to Avoid) and make Scene 5's CTA "Follow & Save for More" (or "DM for Collabs" if media kit).
-- If the prompt is from a Business, Boutique, Coach, Clinic, Agency, or Local Shop: write high-converting promotional copy highlighting their services, benefits, and direct contact CTA.
+Audience & Visual Style awareness:
+- The user may speak casually in Hindi, Hinglish, Urdu, Telugu, or English (e.g., "meri chicken ki shop hai mujhe video banakar do ai ki"). Understand their exact shop/service/creator niche immediately and generate a complete, high-converting marketing campaign even from 1 casual sentence!
+- If the prompt is from a Content Creator, Influencer, Educator, or Storyteller: write viral, value-packed educational/storytelling content — make the poster a clean saveable Cheat-Sheet / Infographic and make Scene 5's CTA "Follow & Save for More" (or "DM for Collabs").
+- If the prompt is from a Shop, Food/Chicken Store, Boutique, Coach, Clinic, Salon, or Local Business: write high-converting marketing copy highlighting fresh quality, trust, offers, and easy WhatsApp/store orders.
+- Visual Style requested is "${visualStyle}":
+  - If "avatar": write every illustrationPrompt as a warm Pixar-3D style friendly AI Avatar character scene specific to this business (e.g., friendly smiling chicken shop owner in a clean apron presenting fresh hygienic cuts, happy family enjoying delicious meal, smiling shopkeeper welcoming customers, etc. — strictly NO text in artwork!).
+  - If "motion": write clean flat 2D commercial vector illustrations (strictly NO text in artwork!).
 
 Language rules:
 - If language is "English": clear, punchy Indian/global commercial English.
@@ -268,10 +314,10 @@ Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mo
     if (needPamphlet && creative?.pamphlet) {
         const prompts = Array.isArray(creative.pamphlet.illustrationPrompts)
             ? creative.pamphlet.illustrationPrompts.slice(0, 2)
-            : [`Clean modern flat vector illustration representing ${prompt}`];
+            : [`Friendly 3D character and product scene representing ${prompt}`];
         prompts.forEach((p, idx) => {
             tasks.push(
-                generateVectorArt(p).then((url) => {
+                generateSceneArt(p, visualStyle).then((url) => {
                     pamphletImages[idx] = url;
                 })
             );
@@ -286,7 +332,7 @@ Keep every bullet concise (2-5 words) so nothing overflows on the pamphlet or mo
         reelScenes.forEach((sc, idx) => {
             if (sc.illustrationPrompt && sc.role !== "steps") {
                 tasks.push(
-                    generateVectorArt(sc.illustrationPrompt).then((url) => {
+                    generateSceneArt(sc.illustrationPrompt, visualStyle).then((url) => {
                         reelSceneImages[idx] = url;
                     })
                 );
