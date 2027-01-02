@@ -11,6 +11,7 @@ import {
     Download,
     Film,
     Image as ImageIcon,
+    LayoutTemplate,
     Loader2,
     MessageCircle,
     Mic,
@@ -30,7 +31,13 @@ import { uploadVideoFileDirect } from "../../../app/lib/uploadMediaClient";
 import { AuthGate } from "../../AuthGate";
 import { DashboardShell } from "../../DashboardShell";
 import { FeedbackMessage } from "../../DashboardUI";
-import { PROMPT_THEMES, renderExplainerReelBlob, renderPamphletToDataUrl } from "./promptRenderers";
+import {
+    PROMPT_LAYOUTS,
+    PROMPT_THEMES,
+    pickFreshLayoutId,
+    renderExplainerReelBlob,
+    renderPamphletToDataUrl,
+} from "./promptRenderers";
 
 const VOICE_OPTIONS = [
     { id: "elizabeth", label: "Elizabeth", tag: "Calm Female · Default" },
@@ -46,28 +53,46 @@ const DEFAULT_CHIPS = [
     { label: "Weekend Offer", prompt: "Special weekend offer poster & AI video for my business" },
 ];
 
+const QUICK_EDIT_CHIPS = [
+    { label: "Change Avatar", instruction: "Is video me avatar badaldo, naya aur fresh character lagao" },
+    { label: "New Look & Feel", instruction: "Poster aur video ka color theme aur look and feel change kardo" },
+    { label: "Switch to Male Voice", instruction: "Video me calm male voice lagado" },
+    { label: "Remove Offer Banner", instruction: "Poster se offer banner hata do aur clean look rakho" },
+];
+
 export function PromptStudioPage() {
-    const [step, setStep] = useState(1); // 1 = Speak/Type & Generate, 2 = Ready Results (Save & Share)
+    const [step, setStep] = useState(1); // 1 = Speak/Type & Generate, 2 = Ready Results + Voice Edit
     const [prompt, setPrompt] = useState("");
     const [quickChips, setQuickChips] = useState(DEFAULT_CHIPS);
     const [detectedBizLabel, setDetectedBizLabel] = useState("");
 
-    // Compact options (defaulted smartly so 1-tap creation works immediately)
+    // Compact options
     const [outputType, setOutputType] = useState("both"); // "both" | "reel" | "pamphlet"
     const [visualStyle, setVisualStyle] = useState("avatar"); // "avatar" | "motion"
     const [language, setLanguage] = useState("Hinglish"); // "Hinglish" | "English" | "Hindi"
     const [voice, setVoice] = useState("elizabeth"); // Calm female Elizabeth default
     const [themeId, setThemeId] = useState("vibrant_green");
+    const [layoutId, setLayoutId] = useState(() => pickFreshLayoutId());
+    const [userPickedTheme, setUserPickedTheme] = useState(false);
     const [includeVoiceover, setIncludeVoiceover] = useState(true);
     const [showCustomize, setShowCustomize] = useState(false);
 
-    // Voice Microphone recording state (OpenAI Whisper multilingual transcription)
-    const [recording, setRecording] = useState(false);
+    // Unified Live Speech-to-Text + Whisper Backup (works for BOTH Step 1 prompt & Step 2 edits!)
+    const [voiceTarget, setVoiceTarget] = useState(""); // "" | "prompt" | "edit"
     const [recordSec, setRecordSec] = useState(0);
+    const [liveInterim, setLiveInterim] = useState("");
     const [transcribing, setTranscribing] = useState(false);
+    const recognitionRef = useRef(null);
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
     const recordTimerRef = useRef(null);
+    const speechCapturedRef = useRef("");
+    const baseTextBeforeSpeakRef = useRef("");
+    const activeTargetRef = useRef("");
+
+    // Step 2 Voice/Text Edit state
+    const [editInstruction, setEditInstruction] = useState("");
+    const [revising, setRevising] = useState(false);
 
     // Generation state
     const [generating, setGenerating] = useState(false);
@@ -179,21 +204,22 @@ export function PromptStudioPage() {
         loadInitial();
         return () => {
             active = false;
-            if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+            stopActiveVoice();
         };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Live re-render pamphlet canvas when user edits theme, brand footer, or flyer text
+    // Live re-render poster canvas whenever data, brand, theme, OR layout changes!
     useEffect(() => {
         let cancelled = false;
         if (!pamphletData) return;
-        renderPamphletToDataUrl(pamphletData, brand, themeId).then((url) => {
+        renderPamphletToDataUrl(pamphletData, brand, themeId, layoutId).then((url) => {
             if (!cancelled) setPamphletPreviewUrl(url);
         });
         return () => {
             cancelled = true;
         };
-    }, [pamphletData, brand, themeId]);
+    }, [pamphletData, brand, themeId, layoutId]);
 
     function handleLogoUpload(e) {
         const file = e.target.files?.[0];
@@ -203,92 +229,179 @@ export function PromptStudioPage() {
         reader.readAsDataURL(file);
     }
 
-    async function toggleVoiceRecording() {
-        if (recording) {
-            try {
-                mediaRecorderRef.current?.stop();
-            } catch {}
+    function stopActiveVoice() {
+        try {
+            recognitionRef.current?.stop();
+        } catch {}
+        recognitionRef.current = null;
+        try {
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+                mediaRecorderRef.current.stop();
+            }
+        } catch {}
+        if (recordTimerRef.current) {
+            clearInterval(recordTimerRef.current);
+            recordTimerRef.current = null;
+        }
+        setVoiceTarget("");
+        setLiveInterim("");
+        setRecordSec(0);
+    }
+
+    /**
+     * Hybrid Live Voice Input:
+     * 1) Runs browser SpeechRecognition with interimResults=true so EVERY word streams LIVE into the box as you speak!
+     * 2) Runs MediaRecorder in parallel as an automatic OpenAI Whisper backup if the device/WebView lacks SpeechRecognition!
+     */
+    async function toggleVoiceFor(target) {
+        if (voiceTarget === target) {
+            stopActiveVoice();
             return;
+        }
+        if (voiceTarget) {
+            stopActiveVoice();
         }
 
         setMessage({ type: "", text: "" });
-        if (!navigator?.mediaDevices?.getUserMedia) {
-            setMessage({ type: "error", text: "Microphone access is not available in this browser. Please type your idea instead." });
+        activeTargetRef.current = target;
+        speechCapturedRef.current = "";
+        baseTextBeforeSpeakRef.current = (target === "prompt" ? prompt : editInstruction).trim();
+        setLiveInterim("");
+        setVoiceTarget(target);
+        setRecordSec(0);
+
+        const applyText = (spoken) => {
+            const combined = [baseTextBeforeSpeakRef.current, spoken.trim()].filter(Boolean).join(" ").trim();
+            if (target === "prompt") setPrompt(combined);
+            else setEditInstruction(combined);
+        };
+
+        // 1. Live real-time SpeechRecognition (prints words live immediately while speaking!)
+        const SpeechRecognitionCtor =
+            typeof window !== "undefined"
+                ? window.SpeechRecognition || window.webkitSpeechRecognition
+                : null;
+
+        let liveStarted = false;
+        if (SpeechRecognitionCtor) {
+            try {
+                const rec = new SpeechRecognitionCtor();
+                rec.continuous = true;
+                rec.interimResults = true;
+                rec.lang = language === "Hindi" ? "hi-IN" : "en-IN";
+
+                rec.onresult = (event) => {
+                    let finalStr = "";
+                    let interimStr = "";
+                    for (let i = 0; i < event.results.length; i += 1) {
+                        const t = event.results[i][0]?.transcript || "";
+                        if (event.results[i].isFinal) finalStr += `${t} `;
+                        else interimStr += t;
+                    }
+                    const fullLive = `${finalStr}${interimStr}`.trim();
+                    if (fullLive) {
+                        speechCapturedRef.current = fullLive;
+                        applyText(fullLive);
+                    }
+                    setLiveInterim(interimStr);
+                };
+
+                rec.onerror = () => {
+                    // Whisper backup will seamlessly transcribe when stopped!
+                };
+
+                rec.start();
+                recognitionRef.current = rec;
+                liveStarted = true;
+            } catch {
+                liveStarted = false;
+            }
+        }
+
+        // 2. Parallel MediaRecorder -> Whisper backup (guarantees accuracy even on older Oppo/Vivo/WebView!)
+        let recorderStarted = false;
+        if (navigator?.mediaDevices?.getUserMedia) {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+                const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
+                const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+                audioChunksRef.current = [];
+                mediaRecorderRef.current = recorder;
+
+                recorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+                };
+
+                recorder.onstop = async () => {
+                    stream.getTracks().forEach((t) => t.stop());
+                    const capturedAlready = speechCapturedRef.current.trim();
+                    const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+
+                    // Only call Whisper if live SpeechRecognition didn't capture text (or wasn't supported)
+                    if (capturedAlready.length >= 3 || blob.size < 400) {
+                        return;
+                    }
+
+                    setTranscribing(true);
+                    try {
+                        const token = await getAuthToken();
+                        const ext = (recorder.mimeType || "").includes("mp4") ? "m4a" : "webm";
+                        const form = new FormData();
+                        form.append("audio", blob, `voice.${ext}`);
+                        const res = await fetch("/api/prompt-studio/transcribe", {
+                            method: "POST",
+                            headers: { Authorization: `Bearer ${token}` },
+                            body: form,
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (res.ok && data?.text) {
+                            applyText(data.text);
+                            if (target === "prompt" && data.suggestedLanguage) {
+                                setLanguage(data.suggestedLanguage);
+                            }
+                        } else if (!capturedAlready) {
+                            setMessage({ type: "error", text: data?.error || "Could not hear clearly. Please speak again." });
+                        }
+                    } catch {
+                        if (!capturedAlready) {
+                            setMessage({ type: "error", text: "Voice transcription failed. Please try again or type." });
+                        }
+                    } finally {
+                        setTranscribing(false);
+                    }
+                };
+
+                recorder.start();
+                recorderStarted = true;
+            } catch {
+                recorderStarted = false;
+            }
+        }
+
+        if (!liveStarted && !recorderStarted) {
+            setVoiceTarget("");
+            setMessage({ type: "error", text: "Please allow microphone permission to speak your idea." });
             return;
         }
 
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
-            const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
-            const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-            audioChunksRef.current = [];
-            mediaRecorderRef.current = recorder;
-
-            recorder.ondataavailable = (e) => {
-                if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-            };
-
-            recorder.onstop = async () => {
-                stream.getTracks().forEach((t) => t.stop());
-                if (recordTimerRef.current) {
-                    clearInterval(recordTimerRef.current);
-                    recordTimerRef.current = null;
+        recordTimerRef.current = setInterval(() => {
+            setRecordSec((s) => {
+                if (s >= 45) {
+                    stopActiveVoice();
+                    return s;
                 }
-                setRecording(false);
-                setRecordSec(0);
-
-                const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-                if (blob.size < 400) return;
-
-                setTranscribing(true);
-                try {
-                    const token = await getAuthToken();
-                    const ext = (recorder.mimeType || "").includes("mp4") ? "m4a" : "webm";
-                    const form = new FormData();
-                    form.append("audio", blob, `voice.${ext}`);
-                    const res = await fetch("/api/prompt-studio/transcribe", {
-                        method: "POST",
-                        headers: { Authorization: `Bearer ${token}` },
-                        body: form,
-                    });
-                    const data = await res.json().catch(() => ({}));
-                    if (!res.ok || !data?.text) {
-                        throw new Error(data?.error || "Could not understand your voice. Please try again.");
-                    }
-                    setPrompt((prev) => (prev.trim() ? `${prev.trim()} ${data.text}` : data.text));
-                    if (data.suggestedLanguage) setLanguage(data.suggestedLanguage);
-                    setMessage({ type: "success", text: "Voice captured! Tap Generate Now when ready." });
-                } catch (err) {
-                    setMessage({ type: "error", text: err?.message || "Voice input failed." });
-                } finally {
-                    setTranscribing(false);
-                }
-            };
-
-            recorder.start();
-            setRecording(true);
-            setRecordSec(0);
-            recordTimerRef.current = setInterval(() => {
-                setRecordSec((s) => {
-                    if (s >= 45) {
-                        try {
-                            recorder.stop();
-                        } catch {}
-                        return s;
-                    }
-                    return s + 1;
-                });
-            }, 1000);
-        } catch {
-            setMessage({ type: "error", text: "Please allow microphone permission to speak your idea." });
-        }
+                return s + 1;
+            });
+        }, 1000);
     }
 
     async function handleGenerateNow(e) {
         e?.preventDefault?.();
+        if (voiceTarget) stopActiveVoice();
+
         if (!prompt.trim() || prompt.trim().length < 4) {
-            setMessage({ type: "error", text: "Tap the Mic to speak or type a short idea first." });
+            setMessage({ type: "error", text: "Tap Speak or type a short idea first." });
             return;
         }
         if (!hasEnoughCredits) {
@@ -296,10 +409,21 @@ export function PromptStudioPage() {
             return;
         }
 
+        // Automatically pick a FRESH poster layout (and fresh color theme if user didn't lock one) every time!
+        const nextLayout = pickFreshLayoutId(layoutId);
+        let nextTheme = themeId;
+        if (!userPickedTheme) {
+            const themeIds = Object.keys(PROMPT_THEMES).filter((id) => id !== themeId);
+            nextTheme = themeIds[Math.floor(Math.random() * themeIds.length)] || themeId;
+        }
+        setLayoutId(nextLayout);
+        setThemeId(nextTheme);
+
         setGenerating(true);
         setReelProgress(0);
         setSavedProduct(null);
         setSavedReel(null);
+        setEditInstruction("");
         setMessage({ type: "", text: "" });
         setGenStatus(
             visualStyle === "avatar"
@@ -318,7 +442,7 @@ export function PromptStudioPage() {
                     visualStyle,
                     language,
                     voice,
-                    theme: themeId,
+                    theme: nextTheme,
                     businessInfo: brand,
                     includeVoiceover,
                 }),
@@ -333,7 +457,7 @@ export function PromptStudioPage() {
 
             if (data.pamphlet) {
                 setPamphletData(data.pamphlet);
-                const previewUrl = await renderPamphletToDataUrl(data.pamphlet, brand, themeId);
+                const previewUrl = await renderPamphletToDataUrl(data.pamphlet, brand, nextTheme, nextLayout);
                 setPamphletPreviewUrl(previewUrl);
             } else {
                 setPamphletData(null);
@@ -343,7 +467,7 @@ export function PromptStudioPage() {
             if (data.reel) {
                 setReelData(data.reel);
                 setGenStatus("Rendering your animated video with voiceover...");
-                const rendered = await renderExplainerReelBlob(data.reel, brand, themeId, setReelProgress);
+                const rendered = await renderExplainerReelBlob(data.reel, brand, nextTheme, setReelProgress);
                 setReelBlob(rendered.blob);
                 setReelMime(rendered.mimeType);
                 setReelVideoUrl(URL.createObjectURL(rendered.blob));
@@ -354,13 +478,96 @@ export function PromptStudioPage() {
             }
 
             setStep(2);
-            setMessage({ type: "success", text: "Done! Save to your phone or publish in 1 tap." });
+            setMessage({ type: "success", text: "Ready! Want to tweak the avatar, colors, or text? Use Voice Edit below." });
         } catch (err) {
             setMessage({ type: "error", text: err?.message || "Could not complete generation." });
         } finally {
             setGenerating(false);
             setGenStatus("");
         }
+    }
+
+    async function handleVoiceRevision(overrideText = "") {
+        if (voiceTarget) stopActiveVoice();
+        const instr = String(overrideText || editInstruction || "").trim();
+        if (!instr || instr.length < 2) {
+            setMessage({ type: "error", text: 'Speak or type what you want to change (e.g. "Is video me avatar badaldo").' });
+            return;
+        }
+
+        setRevising(true);
+        setReelProgress(0);
+        setSavedProduct(null);
+        setSavedReel(null);
+        setMessage({ type: "", text: "" });
+        setGenStatus("Applying your requested changes...");
+
+        try {
+            const token = await getAuthToken();
+            const res = await fetch("/api/prompt-studio/revise", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                body: JSON.stringify({
+                    instruction: instr,
+                    pamphlet: pamphletData,
+                    reel: reelData,
+                    theme: themeId,
+                    layout: layoutId,
+                    voice,
+                    visualStyle,
+                    language,
+                    includeVoiceover,
+                }),
+            });
+            const data = await res.json();
+            if (data?.usage) setUsage(data.usage);
+            if (!res.ok) {
+                throw new Error(data?.error || "Could not apply changes.");
+            }
+
+            const nextTheme = data.theme || themeId;
+            const nextLayout = data.layout || layoutId;
+            const nextVoice = data.voice || voice;
+            const nextStyle = data.visualStyle || visualStyle;
+
+            setThemeId(nextTheme);
+            setLayoutId(nextLayout);
+            setVoice(nextVoice);
+            setVisualStyle(nextStyle);
+            if (data.socialCaption) setSocialCaption(data.socialCaption);
+
+            if (data.pamphlet) {
+                setPamphletData(data.pamphlet);
+                const updatedUrl = await renderPamphletToDataUrl(data.pamphlet, brand, nextTheme, nextLayout);
+                setPamphletPreviewUrl(updatedUrl);
+            }
+
+            if (data.reel) {
+                setReelData(data.reel);
+                setGenStatus("Re-rendering your updated video...");
+                const rendered = await renderExplainerReelBlob(data.reel, brand, nextTheme, setReelProgress);
+                setReelBlob(rendered.blob);
+                setReelMime(rendered.mimeType);
+                setReelVideoUrl(URL.createObjectURL(rendered.blob));
+            }
+
+            setEditInstruction("");
+            setMessage({
+                type: "success",
+                text: `${data.assistantSummary || "Changes applied!"}${data.creditsUsed ? ` (${data.creditsUsed} credit used)` : " (Free edit!)"}`,
+            });
+        } catch (err) {
+            setMessage({ type: "error", text: err?.message || "Revision failed." });
+        } finally {
+            setRevising(false);
+            setGenStatus("");
+        }
+    }
+
+    function cyclePosterDesign() {
+        const idx = PROMPT_LAYOUTS.findIndex((l) => l.id === layoutId);
+        const nextLayout = PROMPT_LAYOUTS[(idx + 1) % PROMPT_LAYOUTS.length].id;
+        setLayoutId(nextLayout);
     }
 
     async function handleSavePamphletToProducts() {
@@ -572,6 +779,8 @@ export function PromptStudioPage() {
         );
     }
 
+    const currentLayoutLabel = PROMPT_LAYOUTS.find((l) => l.id === layoutId)?.label || "Fresh Design";
+
     return (
         <AuthGate allowedRoles="client">
             <DashboardShell
@@ -636,11 +845,10 @@ export function PromptStudioPage() {
                     </div>
                 </div>
 
-                {/* STEP 1: Clean Voice-First Prompt Card (Everything fits above the fold!) */}
+                {/* STEP 1: Clean Live Voice-First Prompt Card */}
                 {step === 1 ? (
                     <section className="dashboard-panel p-4 sm:p-5">
                         <form onSubmit={handleGenerateNow} className="space-y-3.5">
-                            {/* Compact Top Row: Business Context + Big Voice Mic Button */}
                             <div className="flex items-center justify-between gap-2">
                                 <div className="min-w-0">
                                     <h2 className="truncate text-sm font-extrabold text-[var(--ink)] sm:text-base">
@@ -650,38 +858,50 @@ export function PromptStudioPage() {
                                 <button
                                     type="button"
                                     disabled={transcribing || generating}
-                                    onClick={toggleVoiceRecording}
+                                    onClick={() => toggleVoiceFor("prompt")}
                                     className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold transition shadow-sm ${
-                                        recording
+                                        voiceTarget === "prompt"
                                             ? "animate-pulse bg-red-600 text-white"
                                             : "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white hover:opacity-95"
                                     }`}
                                 >
-                                    {transcribing ? (
+                                    {transcribing && activeTargetRef.current === "prompt" ? (
                                         <Loader2 className="h-4 w-4 animate-spin" />
-                                    ) : recording ? (
+                                    ) : voiceTarget === "prompt" ? (
                                         <Square className="h-3.5 w-3.5 fill-current" />
                                     ) : (
                                         <Mic className="h-4 w-4" />
                                     )}
-                                    {transcribing
-                                        ? "Listening..."
-                                        : recording
+                                    {transcribing && activeTargetRef.current === "prompt"
+                                        ? "Finalizing..."
+                                        : voiceTarget === "prompt"
                                             ? `Stop (${recordSec}s)`
-                                            : "Speak (Any Language)"}
+                                            : "Speak (Live)"}
                                 </button>
                             </div>
 
-                            {/* Direct Prompt Input */}
+                            {/* Live Listening Indicator directly above input so user ALWAYS sees voice capture */}
+                            {voiceTarget === "prompt" ? (
+                                <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                                    <span className="h-2.5 w-2.5 animate-ping rounded-full bg-red-600" />
+                                    <span>
+                                        Listening live ({recordSec}s)… speak now — words appear below!
+                                        {liveInterim ? ` “${liveInterim}”` : ""}
+                                    </span>
+                                </div>
+                            ) : null}
+
                             <textarea
                                 rows={3}
                                 value={prompt}
                                 onChange={(e) => setPrompt(e.target.value)}
-                                placeholder='Speak or type in any language — e.g. "Meri chicken ki shop hai, mujhe AI video banakar do"'
-                                className="form-field text-sm leading-6"
+                                placeholder='Tap Speak or type — e.g. "Meri chicken ki shop hai, mujhe AI video banakar do"'
+                                className={`form-field text-sm leading-6 ${
+                                    voiceTarget === "prompt" ? "border-red-400 ring-2 ring-red-200" : ""
+                                }`}
                             />
 
-                            {/* 3 Short Personalized 1-Tap Chips */}
+                            {/* 3 Short Personalized Chips */}
                             <div className="flex flex-wrap gap-1.5">
                                 {quickChips.map((chip) => (
                                     <button
@@ -695,7 +915,7 @@ export function PromptStudioPage() {
                                 ))}
                             </div>
 
-                            {/* Clean Compact Selectors: What to Make + Visual Style + Language */}
+                            {/* Compact Selectors */}
                             <div className="grid gap-2.5 sm:grid-cols-3">
                                 <div>
                                     <p className="mb-1 text-[10px] font-extrabold uppercase tracking-wider text-[var(--muted)]">Create</p>
@@ -765,7 +985,7 @@ export function PromptStudioPage() {
                                 </div>
                             </div>
 
-                            {/* Optional Collapsible Drawer for Brand Name, Contact, Voice & Theme */}
+                            {/* Optional Collapsible Drawer */}
                             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
                                 <button
                                     type="button"
@@ -789,7 +1009,7 @@ export function PromptStudioPage() {
                                                 className="form-field py-2 text-xs"
                                                 value={brand.shopName}
                                                 onChange={(e) => setBrand((p) => ({ ...p, shopName: e.target.value }))}
-                                                placeholder="Shop / Creator Name (e.g. Fresh Chicken Hub)"
+                                                placeholder="Shop / Creator Name"
                                             />
                                             <input
                                                 className="form-field py-2 text-xs"
@@ -851,7 +1071,10 @@ export function PromptStudioPage() {
                                                     <button
                                                         key={th.id}
                                                         type="button"
-                                                        onClick={() => setThemeId(th.id)}
+                                                        onClick={() => {
+                                                            setThemeId(th.id);
+                                                            setUserPickedTheme(true);
+                                                        }}
                                                         className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold ${
                                                             themeId === th.id
                                                                 ? "bg-[var(--accent)] text-white"
@@ -916,25 +1139,139 @@ export function PromptStudioPage() {
                     </section>
                 ) : null}
 
-                {/* STEP 2: Ready Poster & AI Avatar Video */}
+                {/* STEP 2: Ready Poster & AI Avatar Video + VOICE REVISION STUDIO */}
                 {step === 2 ? (
                     <div className="space-y-4">
+                        {/* VOICE & TEXT REVISION CARD (Edit Avatar, Look & Feel, Remove/Change Anything!) */}
+                        <section className="dashboard-panel border-2 border-blue-200/80 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                    <h3 className="text-sm font-extrabold text-[var(--ink)]">
+                                        Edit Video or Poster with Voice
+                                    </h3>
+                                    <p className="text-[11px] text-[var(--mid)]">
+                                        Say e.g. <em>&ldquo;Is video me avatar badaldo&rdquo;</em> · Text/color edits are free · Avatar/voice regen = 1 cr
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={revising || transcribing}
+                                    onClick={() => toggleVoiceFor("edit")}
+                                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold transition shadow-sm ${
+                                        voiceTarget === "edit"
+                                            ? "animate-pulse bg-red-600 text-white"
+                                            : "bg-[linear-gradient(135deg,#1b4fd8,#3b72f6)] text-white"
+                                    }`}
+                                >
+                                    {transcribing && activeTargetRef.current === "edit" ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : voiceTarget === "edit" ? (
+                                        <Square className="h-3 w-3 fill-current" />
+                                    ) : (
+                                        <Mic className="h-3.5 w-3.5" />
+                                    )}
+                                    {voiceTarget === "edit" ? `Stop (${recordSec}s)` : "Speak Edit"}
+                                </button>
+                            </div>
+
+                            {voiceTarget === "edit" ? (
+                                <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                                    <span className="h-2.5 w-2.5 animate-ping rounded-full bg-red-600" />
+                                    <span>
+                                        Listening live ({recordSec}s)… tell ORVA what to change!
+                                        {liveInterim ? ` “${liveInterim}”` : ""}
+                                    </span>
+                                </div>
+                            ) : null}
+
+                            <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
+                                <input
+                                    type="text"
+                                    value={editInstruction}
+                                    onChange={(e) => setEditInstruction(e.target.value)}
+                                    placeholder='e.g. "Is video me avatar badaldo" or "Make theme royal blue"'
+                                    className={`form-field flex-1 py-2.5 text-xs sm:text-sm ${
+                                        voiceTarget === "edit" ? "border-red-400 ring-2 ring-red-200" : ""
+                                    }`}
+                                />
+                                <button
+                                    type="button"
+                                    disabled={revising || transcribing || !editInstruction.trim()}
+                                    onClick={() => handleVoiceRevision()}
+                                    className="btn-liquid shrink-0 justify-center px-5 py-2.5 text-xs font-extrabold disabled:opacity-50"
+                                >
+                                    {revising ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                                    {revising ? "Updating..." : "Apply Edit"}
+                                </button>
+                            </div>
+
+                            <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {QUICK_EDIT_CHIPS.map((c) => (
+                                    <button
+                                        key={c.label}
+                                        type="button"
+                                        disabled={revising}
+                                        onClick={() => {
+                                            setEditInstruction(c.instruction);
+                                            handleVoiceRevision(c.instruction);
+                                        }}
+                                        className="cursor-pointer rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--ink3)] transition hover:border-blue-400 hover:bg-[var(--accent-light)] disabled:opacity-50"
+                                    >
+                                        {c.label}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {revising ? (
+                                <div className="mt-3 rounded-xl border border-blue-200 bg-[var(--accent-light)] p-3">
+                                    <div className="flex items-center justify-between text-xs font-extrabold text-[var(--accent)]">
+                                        <span className="flex items-center gap-2">
+                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                            {genStatus || "Updating your creative..."}
+                                        </span>
+                                        {reelProgress > 0 ? <span>{reelProgress}%</span> : null}
+                                    </div>
+                                    {reelProgress > 0 ? (
+                                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/70">
+                                            <div
+                                                className="h-full rounded-full bg-[linear-gradient(90deg,#1b4fd8,#38bdf8)] transition-all"
+                                                style={{ width: `${reelProgress}%` }}
+                                            />
+                                        </div>
+                                    ) : null}
+                                </div>
+                            ) : null}
+                        </section>
+
                         <div className="grid gap-4 lg:grid-cols-2">
                             {pamphletPreviewUrl ? (
                                 <section className="dashboard-panel flex flex-col p-4">
-                                    <div className="mb-3 flex items-center justify-between gap-2">
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                         <div className="flex items-center gap-2">
                                             <ImageIcon className="h-4 w-4 text-[var(--accent)]" />
-                                            <h2 className="text-sm font-extrabold text-[var(--ink)] sm:text-base">Branded Poster</h2>
+                                            <h2 className="text-sm font-extrabold text-[var(--ink)] sm:text-base">
+                                                Poster · <span className="text-xs font-semibold text-[var(--mid)]">{currentLayoutLabel}</span>
+                                            </h2>
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => setEditingPamphlet((v) => !v)}
-                                            className="btn-secondary btn-sm rounded-full px-3 text-xs"
-                                        >
-                                            <Pencil className="h-3 w-3" />
-                                            {editingPamphlet ? "Done" : "Edit Text"}
-                                        </button>
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={cyclePosterDesign}
+                                                className="btn-secondary btn-sm rounded-full px-3 text-xs"
+                                                title="Try another poster layout template for free"
+                                            >
+                                                <LayoutTemplate className="h-3 w-3" />
+                                                Switch Design
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditingPamphlet((v) => !v)}
+                                                className="btn-secondary btn-sm rounded-full px-3 text-xs"
+                                            >
+                                                <Pencil className="h-3 w-3" />
+                                                {editingPamphlet ? "Done" : "Edit"}
+                                            </button>
+                                        </div>
                                     </div>
 
                                     {editingPamphlet && pamphletData ? (
@@ -949,7 +1286,7 @@ export function PromptStudioPage() {
                                                 className="form-field py-1.5 text-xs"
                                                 value={pamphletData.offerBanner || ""}
                                                 onChange={(e) => setPamphletData((p) => ({ ...p, offerBanner: e.target.value }))}
-                                                placeholder="Offer Banner"
+                                                placeholder="Offer Banner (clear to remove)"
                                             />
                                             <div className="grid grid-cols-2 gap-1.5">
                                                 <input
@@ -964,6 +1301,20 @@ export function PromptStudioPage() {
                                                     onChange={(e) => setBrand((p) => ({ ...p, whatsapp: e.target.value, phone: e.target.value }))}
                                                     placeholder="WhatsApp / @Handle"
                                                 />
+                                            </div>
+                                            <div className="flex flex-wrap gap-1 pt-1">
+                                                {Object.values(PROMPT_THEMES).map((th) => (
+                                                    <button
+                                                        key={th.id}
+                                                        type="button"
+                                                        onClick={() => setThemeId(th.id)}
+                                                        className={`cursor-pointer rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                                                            themeId === th.id ? "bg-[var(--accent)] text-white" : "bg-[var(--white)] text-[var(--ink)]"
+                                                        }`}
+                                                    >
+                                                        {th.label}
+                                                    </button>
+                                                ))}
                                             </div>
                                         </div>
                                     ) : null}
@@ -1010,7 +1361,7 @@ export function PromptStudioPage() {
                                     </div>
 
                                     <div className="mx-auto aspect-[9/16] w-full max-w-[290px] overflow-hidden rounded-3xl border border-[var(--border)] bg-slate-950 shadow-xl">
-                                        <video src={reelVideoUrl} controls playsInline className="h-full w-full object-cover" />
+                                        <video key={reelVideoUrl} src={reelVideoUrl} controls playsInline className="h-full w-full object-cover" />
                                     </div>
 
                                     <div className="mt-3.5 space-y-2">
