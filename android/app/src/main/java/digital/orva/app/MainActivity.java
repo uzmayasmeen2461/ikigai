@@ -1,31 +1,45 @@
 package digital.orva.app;
 
+import android.Manifest;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.URLUtil;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
+import java.util.ArrayList;
 
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -39,8 +53,26 @@ public class MainActivity extends BridgeActivity {
     private static final int MIN_RECOMMENDED_WEBVIEW_MAJOR = 90;
     private long lastBackPressMs = 0L;
 
+    // Native Android live SpeechRecognizer (streams live partial words directly to JS with zero WebView crashes)
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private SpeechRecognizer nativeSpeechRecognizer;
+    private boolean isNativeListening = false;
+    private String activeVoiceLang = "en-IN";
+    private ActivityResultLauncher<String> micPermissionLauncher;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        micPermissionLauncher = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            granted -> {
+                if (Boolean.TRUE.equals(granted)) {
+                    startNativeRecognizerOnUi(activeVoiceLang);
+                } else {
+                    isNativeListening = false;
+                    emitNativeVoiceEvent("error", "Microphone permission denied. Please allow microphone access in Settings.");
+                }
+            }
+        );
         super.onCreate(savedInstanceState);
         applySafeSystemBarInsets();
         configureCompatibleWebView();
@@ -51,11 +83,18 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
+        stopNativeRecognizerOnUi();
         try {
             CookieManager.getInstance().flush();
         } catch (Exception ignored) {
             // Best-effort cookie flush before Oppo/Vivo/MIUI background freeze
         }
+    }
+
+    @Override
+    public void onDestroy() {
+        stopNativeRecognizerOnUi();
+        super.onDestroy();
     }
 
     /**
@@ -114,6 +153,9 @@ public class MainActivity extends BridgeActivity {
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(webView, true);
+
+        // Expose native Android live Speech-to-Text bridge to ORVA web app (eliminates WebView mic crashes)
+        webView.addJavascriptInterface(new OrvaNativeVoiceBridge(), "OrvaNativeVoice");
 
         // Handle OAuth & app URLs strictly inside ORVA WebView, and external app links cleanly
         webView.setWebViewClient(new BridgeWebViewClient(getBridge()) {
@@ -356,5 +398,185 @@ public class MainActivity extends BridgeActivity {
         } catch (Exception ignored) {
             // Safe no-op if OEM hides package version string
         }
+    }
+
+    private class OrvaNativeVoiceBridge {
+        @JavascriptInterface
+        public boolean isSupported() {
+            try {
+                return SpeechRecognizer.isRecognitionAvailable(MainActivity.this);
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public void startListening(final String langTag) {
+            mainHandler.post(() -> {
+                try {
+                    activeVoiceLang = (langTag != null && !langTag.trim().isEmpty()) ? langTag.trim() : "en-IN";
+                    if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        if (micPermissionLauncher != null) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                        } else {
+                            emitNativeVoiceEvent("error", "Microphone permission is required.");
+                        }
+                        return;
+                    }
+                    startNativeRecognizerOnUi(activeVoiceLang);
+                } catch (Throwable t) {
+                    isNativeListening = false;
+                    emitNativeVoiceEvent("error", "Could not start voice input on this phone.");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void stopListening() {
+            mainHandler.post(() -> {
+                isNativeListening = false;
+                stopNativeRecognizerOnUi();
+                emitNativeVoiceEvent("stopped", "");
+            });
+        }
+    }
+
+    private void startNativeRecognizerOnUi(final String langTag) {
+        mainHandler.post(() -> {
+            try {
+                if (!SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) {
+                    isNativeListening = false;
+                    emitNativeVoiceEvent("unavailable", "Google Speech Services not available on this device.");
+                    return;
+                }
+                destroyRecognizerQuietly();
+                isNativeListening = true;
+                nativeSpeechRecognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                nativeSpeechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override
+                    public void onReadyForSpeech(Bundle params) {
+                        emitNativeVoiceEvent("listening", "");
+                    }
+
+                    @Override
+                    public void onBeginningOfSpeech() {}
+
+                    @Override
+                    public void onRmsChanged(float rmsdB) {}
+
+                    @Override
+                    public void onBufferReceived(byte[] buffer) {}
+
+                    @Override
+                    public void onEndOfSpeech() {}
+
+                    @Override
+                    public void onError(int error) {
+                        if (!isNativeListening) return;
+                        // Transient silence or no-match: keep listening seamlessly until user taps Stop
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH
+                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            mainHandler.postDelayed(() -> {
+                                if (isNativeListening) {
+                                    startNativeRecognizerOnUi(activeVoiceLang);
+                                }
+                            }, 250);
+                            return;
+                        }
+                        isNativeListening = false;
+                        destroyRecognizerQuietly();
+                        String msg = error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS
+                                ? "Please allow Microphone permission for ORVA in phone Settings."
+                                : error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+                                ? "Check internet connection for live voice typing."
+                                : "Voice input stopped. Tap Speak to try again.";
+                        emitNativeVoiceEvent("error", msg);
+                    }
+
+                    @Override
+                    public void onResults(Bundle results) {
+                        ArrayList<String> matches = results != null
+                                ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                : null;
+                        if (matches != null && !matches.isEmpty() && matches.get(0) != null) {
+                            emitNativeVoiceEvent("final", matches.get(0));
+                        }
+                        // Continuous dictation: seamlessly restart until user taps Stop
+                        if (isNativeListening) {
+                            mainHandler.postDelayed(() -> {
+                                if (isNativeListening) {
+                                    startNativeRecognizerOnUi(activeVoiceLang);
+                                }
+                            }, 180);
+                        }
+                    }
+
+                    @Override
+                    public void onPartialResults(Bundle partialResults) {
+                        ArrayList<String> partial = partialResults != null
+                                ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                                : null;
+                        if (partial != null && !partial.isEmpty() && partial.get(0) != null && !partial.get(0).trim().isEmpty()) {
+                            emitNativeVoiceEvent("partial", partial.get(0));
+                        }
+                    }
+
+                    @Override
+                    public void onEvent(int eventType, Bundle params) {}
+                });
+
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag);
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+                nativeSpeechRecognizer.startListening(intent);
+                emitNativeVoiceEvent("listening", "");
+            } catch (Throwable t) {
+                isNativeListening = false;
+                destroyRecognizerQuietly();
+                emitNativeVoiceEvent("error", "Could not start microphone on this device.");
+            }
+        });
+    }
+
+    private void stopNativeRecognizerOnUi() {
+        mainHandler.post(() -> {
+            isNativeListening = false;
+            destroyRecognizerQuietly();
+        });
+    }
+
+    private void destroyRecognizerQuietly() {
+        if (nativeSpeechRecognizer != null) {
+            try {
+                nativeSpeechRecognizer.stopListening();
+            } catch (Throwable ignored) {}
+            try {
+                nativeSpeechRecognizer.cancel();
+            } catch (Throwable ignored) {}
+            try {
+                nativeSpeechRecognizer.destroy();
+            } catch (Throwable ignored) {}
+            nativeSpeechRecognizer = null;
+        }
+    }
+
+    private void emitNativeVoiceEvent(final String type, final String payload) {
+        mainHandler.post(() -> {
+            try {
+                WebView webView = getBridge() != null ? getBridge().getWebView() : null;
+                if (webView == null) return;
+                String js = "window.__orvaNativeVoiceEvent && window.__orvaNativeVoiceEvent("
+                        + JSONObject.quote(type != null ? type : "") + ","
+                        + JSONObject.quote(payload != null ? payload : "") + ");";
+                webView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {
+                // Never crash on detached WebView
+            }
+        });
     }
 }

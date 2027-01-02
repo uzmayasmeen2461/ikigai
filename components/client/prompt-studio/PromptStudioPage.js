@@ -77,8 +77,9 @@ export function PromptStudioPage() {
     const [includeVoiceover, setIncludeVoiceover] = useState(true);
     const [showCustomize, setShowCustomize] = useState(false);
 
-    // Unified Live Speech-to-Text + Whisper Backup (works for BOTH Step 1 prompt & Step 2 edits!)
+    // Unified Live Word-by-Word Voice Engine (Native Android Bridge -> Pure Web SpeechRecognition -> Rolling Live Whisper)
     const [voiceTarget, setVoiceTarget] = useState(""); // "" | "prompt" | "edit"
+    const [voiceModeLabel, setVoiceModeLabel] = useState("");
     const [recordSec, setRecordSec] = useState(0);
     const [liveInterim, setLiveInterim] = useState("");
     const [transcribing, setTranscribing] = useState(false);
@@ -86,9 +87,15 @@ export function PromptStudioPage() {
     const mediaRecorderRef = useRef(null);
     const audioChunksRef = useRef([]);
     const recordTimerRef = useRef(null);
+    const whisperLiveTimerRef = useRef(null);
+    const whisperInFlightRef = useRef(false);
+    const wantListeningRef = useRef(false);
     const speechCapturedRef = useRef("");
-    const baseTextBeforeSpeakRef = useRef("");
+    const committedTextRef = useRef("");
+    const lastTurnTextRef = useRef("");
     const activeTargetRef = useRef("");
+    const promptInputRef = useRef(null);
+    const editInputRef = useRef(null);
 
     // Step 2 Voice/Text Edit state
     const [editInstruction, setEditInstruction] = useState("");
@@ -229,29 +236,188 @@ export function PromptStudioPage() {
         reader.readAsDataURL(file);
     }
 
+    function writeVoiceTextToTarget(target, text) {
+        const clean = String(text || "").replace(/\s+/g, " ").trim();
+        if (target === "prompt") {
+            setPrompt(clean);
+            if (promptInputRef.current) {
+                promptInputRef.current.scrollTop = promptInputRef.current.scrollHeight;
+            }
+        } else {
+            setEditInstruction(clean);
+            if (editInputRef.current) {
+                editInputRef.current.scrollLeft = editInputRef.current.scrollWidth;
+            }
+        }
+    }
+
     function stopActiveVoice() {
+        wantListeningRef.current = false;
+
         try {
-            recognitionRef.current?.stop();
+            if (typeof window !== "undefined" && window.OrvaNativeVoice?.stopListening) {
+                window.OrvaNativeVoice.stopListening();
+            }
+        } catch {}
+
+        try {
+            if (recognitionRef.current) {
+                recognitionRef.current.onend = null;
+                recognitionRef.current.onresult = null;
+                recognitionRef.current.onerror = null;
+                recognitionRef.current.stop();
+            }
         } catch {}
         recognitionRef.current = null;
+
+        if (whisperLiveTimerRef.current) {
+            clearInterval(whisperLiveTimerRef.current);
+            whisperLiveTimerRef.current = null;
+        }
+
         try {
             if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
                 mediaRecorderRef.current.stop();
             }
         } catch {}
+
         if (recordTimerRef.current) {
             clearInterval(recordTimerRef.current);
             recordTimerRef.current = null;
         }
         setVoiceTarget("");
+        setVoiceModeLabel("");
         setLiveInterim("");
         setRecordSec(0);
     }
 
+    function startRecordTimer() {
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+        recordTimerRef.current = setInterval(() => {
+            setRecordSec((s) => {
+                if (s >= 55) {
+                    stopActiveVoice();
+                    return s;
+                }
+                return s + 1;
+            });
+        }, 1000);
+    }
+
+    async function transcribeRollingAudioBlob(blob, mimeType, target, isFinalPass) {
+        if (!blob || blob.size < 450) return;
+        if (!isFinalPass && whisperInFlightRef.current) return;
+        whisperInFlightRef.current = true;
+        if (isFinalPass) setTranscribing(true);
+        try {
+            const token = await getAuthToken();
+            const ext = String(mimeType || "").includes("mp4") ? "m4a" : "webm";
+            const form = new FormData();
+            form.append("audio", blob, `voice.${ext}`);
+            const res = await fetch("/api/prompt-studio/transcribe", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body: form,
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.text) {
+                const spoken = String(data.text || "").trim();
+                if (spoken) {
+                    speechCapturedRef.current = spoken;
+                    const combined = [committedTextRef.current, spoken].filter(Boolean).join(" ");
+                    writeVoiceTextToTarget(target, combined);
+                    setLiveInterim(isFinalPass ? "" : spoken);
+                    if (isFinalPass && target === "prompt" && data.suggestedLanguage) {
+                        setLanguage(data.suggestedLanguage);
+                    }
+                }
+            } else if (isFinalPass && !speechCapturedRef.current) {
+                setMessage({ type: "error", text: data?.error || "Could not hear clearly. Please speak again." });
+            }
+        } catch {
+            if (isFinalPass && !speechCapturedRef.current) {
+                setMessage({ type: "error", text: "Voice transcription failed. Please try again or type." });
+            }
+        } finally {
+            whisperInFlightRef.current = false;
+            if (isFinalPass) setTranscribing(false);
+        }
+    }
+
     /**
-     * Hybrid Live Voice Input:
-     * 1) Runs browser SpeechRecognition with interimResults=true so EVERY word streams LIVE into the box as you speak!
-     * 2) Runs MediaRecorder in parallel as an automatic OpenAI Whisper backup if the device/WebView lacks SpeechRecognition!
+     * Live Rolling-Chunk Whisper Mode:
+     * Streams accumulated valid-header audio chunks every ~2.8s so words appear LIVE even on browsers without SpeechRecognition!
+     */
+    async function startLiveWhisperFallback(target, isCapacitorNative) {
+        if (!navigator?.mediaDevices?.getUserMedia || typeof window.MediaRecorder === "undefined") {
+            stopActiveVoice();
+            if (isCapacitorNative) {
+                (target === "prompt" ? promptInputRef.current : editInputRef.current)?.focus();
+                setMessage({
+                    type: "info",
+                    text: "Tap the 🎤 mic icon on your phone keyboard to speak live right now!",
+                });
+            } else {
+                setMessage({ type: "error", text: "Microphone is not supported on this browser. Please type your idea." });
+            }
+            return;
+        }
+
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (!wantListeningRef.current) {
+                stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
+            const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
+            const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
+            const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+            audioChunksRef.current = [];
+            mediaRecorderRef.current = recorder;
+            setVoiceModeLabel("Live AI Mic");
+
+            recorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+            };
+
+            recorder.onstop = async () => {
+                stream.getTracks().forEach((t) => t.stop());
+                if (whisperLiveTimerRef.current) {
+                    clearInterval(whisperLiveTimerRef.current);
+                    whisperLiveTimerRef.current = null;
+                }
+                const finalBlob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+                await transcribeRollingAudioBlob(finalBlob, recorder.mimeType, target, true);
+            };
+
+            recorder.start(1000);
+            startRecordTimer();
+
+            // Stream live updates every 2.8 seconds while user is still speaking
+            whisperLiveTimerRef.current = setInterval(() => {
+                if (!wantListeningRef.current || audioChunksRef.current.length === 0) return;
+                const partialBlob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
+                transcribeRollingAudioBlob(partialBlob, recorder.mimeType, target, false);
+            }, 2800);
+        } catch {
+            stopActiveVoice();
+            if (isCapacitorNative) {
+                (target === "prompt" ? promptInputRef.current : editInputRef.current)?.focus();
+                setMessage({
+                    type: "info",
+                    text: "Tip: Tap the 🎤 mic icon on your phone keyboard to speak live (full built-in voice is arriving in ORVA Android v1.0.1).",
+                });
+            } else {
+                setMessage({ type: "error", text: "Please allow microphone permission in your browser to speak your idea." });
+            }
+        }
+    }
+
+    /**
+     * 3-Tier Crash-Proof Live Voice Engine:
+     * Tier 1: Native Android SpeechRecognizer bridge (window.OrvaNativeVoice) -> real-time word-by-word, zero crashes
+     * Tier 2: Pure Web SpeechRecognition (Web / Chrome Mobile / Website PWA) -> NEVER runs MediaRecorder concurrently (no mic conflict!)
+     * Tier 3: Rolling Live Whisper Fallback (Firefox / OEM browsers / older Android v1.0.0 without native bridge)
      */
     async function toggleVoiceFor(target) {
         if (voiceTarget === target) {
@@ -264,136 +430,175 @@ export function PromptStudioPage() {
 
         setMessage({ type: "", text: "" });
         activeTargetRef.current = target;
+        wantListeningRef.current = true;
         speechCapturedRef.current = "";
-        baseTextBeforeSpeakRef.current = (target === "prompt" ? prompt : editInstruction).trim();
+        lastTurnTextRef.current = "";
+        committedTextRef.current = (target === "prompt" ? prompt : editInstruction).trim();
         setLiveInterim("");
         setVoiceTarget(target);
         setRecordSec(0);
 
-        const applyText = (spoken) => {
-            const combined = [baseTextBeforeSpeakRef.current, spoken.trim()].filter(Boolean).join(" ").trim();
-            if (target === "prompt") setPrompt(combined);
-            else setEditInstruction(combined);
-        };
+        const langTag = language === "Hindi" ? "hi-IN" : "en-IN";
+        const isCapacitorNative =
+            typeof window !== "undefined" &&
+            Boolean(window.Capacitor?.isNativePlatform?.() || window.Capacitor?.platform === "android");
+        const nativeVoice =
+            typeof window !== "undefined" && window.OrvaNativeVoice ? window.OrvaNativeVoice : null;
 
-        // 1. Live real-time SpeechRecognition (prints words live immediately while speaking!)
+        // TIER 1: Native Android App with built-in SpeechRecognizer bridge (v1.0.1+)
+        if (nativeVoice && typeof nativeVoice.startListening === "function") {
+            let nativeSupported = false;
+            try {
+                nativeSupported = Boolean(nativeVoice.isSupported?.());
+            } catch {
+                nativeSupported = false;
+            }
+            if (nativeSupported) {
+                setVoiceModeLabel("Live Voice");
+                window.__orvaNativeVoiceEvent = (eventType, payload) => {
+                    if (!wantListeningRef.current && eventType !== "stopped") return;
+                    if (eventType === "listening") {
+                        setVoiceModeLabel("Listening Live");
+                    } else if (eventType === "partial") {
+                        const part = String(payload || "").trim();
+                        if (part) {
+                            speechCapturedRef.current = part;
+                            setLiveInterim(part);
+                            writeVoiceTextToTarget(target, [committedTextRef.current, part].filter(Boolean).join(" "));
+                        }
+                    } else if (eventType === "final") {
+                        const fin = String(payload || "").trim();
+                        if (fin) {
+                            committedTextRef.current = [committedTextRef.current, fin].filter(Boolean).join(" ").trim();
+                            speechCapturedRef.current = committedTextRef.current;
+                            setLiveInterim("");
+                            writeVoiceTextToTarget(target, committedTextRef.current);
+                        }
+                    } else if (eventType === "unavailable") {
+                        startLiveWhisperFallback(target, true);
+                    } else if (eventType === "error") {
+                        stopActiveVoice();
+                        setMessage({ type: "error", text: String(payload || "Microphone error. Please try again.") });
+                    } else if (eventType === "stopped") {
+                        stopActiveVoice();
+                    }
+                };
+                startRecordTimer();
+                try {
+                    nativeVoice.startListening(langTag);
+                    return;
+                } catch {
+                    // Fall through cleanly to Whisper fallback
+                }
+            }
+        }
+
+        // CRITICAL: Never call browser webkitSpeechRecognition inside Capacitor Android WebView!
+        // Android System WebView crashes abruptly if webkitSpeechRecognition.start() is called on it.
+        if (isCapacitorNative) {
+            await startLiveWhisperFallback(target, true);
+            return;
+        }
+
+        // TIER 2: Pure Web SpeechRecognition (Website, Mobile Chrome, Website-Downloaded PWA, Edge, Safari)
+        // NEVER runs MediaRecorder in parallel — so nothing steals the microphone from live word streaming!
         const SpeechRecognitionCtor =
             typeof window !== "undefined"
                 ? window.SpeechRecognition || window.webkitSpeechRecognition
                 : null;
 
-        let liveStarted = false;
         if (SpeechRecognitionCtor) {
-            try {
-                const rec = new SpeechRecognitionCtor();
-                rec.continuous = true;
-                rec.interimResults = true;
-                rec.lang = language === "Hindi" ? "hi-IN" : "en-IN";
+            const isAndroidBrowser = /Android/i.test(navigator.userAgent || "");
+            setVoiceModeLabel("Listening Live");
+            startRecordTimer();
 
-                rec.onresult = (event) => {
-                    let finalStr = "";
-                    let interimStr = "";
-                    for (let i = 0; i < event.results.length; i += 1) {
-                        const t = event.results[i][0]?.transcript || "";
-                        if (event.results[i].isFinal) finalStr += `${t} `;
-                        else interimStr += t;
-                    }
-                    const fullLive = `${finalStr}${interimStr}`.trim();
-                    if (fullLive) {
-                        speechCapturedRef.current = fullLive;
-                        applyText(fullLive);
-                    }
-                    setLiveInterim(interimStr);
-                };
+            const startWebSpeechTurn = () => {
+                if (!wantListeningRef.current) return;
+                try {
+                    const rec = new SpeechRecognitionCtor();
+                    // On Android Chrome, continuous=true causes duplicate/stalled interim text;
+                    // continuous=false + instant auto-restart on onend gives silky smooth Antigravity-style live words!
+                    rec.continuous = !isAndroidBrowser;
+                    rec.interimResults = true;
+                    rec.maxAlternatives = 1;
+                    rec.lang = langTag;
+                    lastTurnTextRef.current = "";
 
-                rec.onerror = () => {
-                    // Whisper backup will seamlessly transcribe when stopped!
-                };
-
-                rec.start();
-                recognitionRef.current = rec;
-                liveStarted = true;
-            } catch {
-                liveStarted = false;
-            }
-        }
-
-        // 2. Parallel MediaRecorder -> Whisper backup (guarantees accuracy even on older Oppo/Vivo/WebView!)
-        let recorderStarted = false;
-        if (navigator?.mediaDevices?.getUserMedia) {
-            try {
-                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                const mimeCandidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
-                const mimeType = mimeCandidates.find((m) => window.MediaRecorder?.isTypeSupported?.(m)) || "";
-                const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-                audioChunksRef.current = [];
-                mediaRecorderRef.current = recorder;
-
-                recorder.ondataavailable = (e) => {
-                    if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
-                };
-
-                recorder.onstop = async () => {
-                    stream.getTracks().forEach((t) => t.stop());
-                    const capturedAlready = speechCapturedRef.current.trim();
-                    const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-
-                    // Only call Whisper if live SpeechRecognition didn't capture text (or wasn't supported)
-                    if (capturedAlready.length >= 3 || blob.size < 400) {
-                        return;
-                    }
-
-                    setTranscribing(true);
-                    try {
-                        const token = await getAuthToken();
-                        const ext = (recorder.mimeType || "").includes("mp4") ? "m4a" : "webm";
-                        const form = new FormData();
-                        form.append("audio", blob, `voice.${ext}`);
-                        const res = await fetch("/api/prompt-studio/transcribe", {
-                            method: "POST",
-                            headers: { Authorization: `Bearer ${token}` },
-                            body: form,
-                        });
-                        const data = await res.json().catch(() => ({}));
-                        if (res.ok && data?.text) {
-                            applyText(data.text);
-                            if (target === "prompt" && data.suggestedLanguage) {
-                                setLanguage(data.suggestedLanguage);
-                            }
-                        } else if (!capturedAlready) {
-                            setMessage({ type: "error", text: data?.error || "Could not hear clearly. Please speak again." });
+                    rec.onresult = (event) => {
+                        let turnFinal = "";
+                        let turnInterim = "";
+                        for (let i = 0; i < event.results.length; i += 1) {
+                            const piece = event.results[i][0]?.transcript || "";
+                            if (event.results[i].isFinal) turnFinal += `${piece} `;
+                            else turnInterim += piece;
                         }
-                    } catch {
-                        if (!capturedAlready) {
-                            setMessage({ type: "error", text: "Voice transcription failed. Please try again or type." });
+                        const turnCombined = `${turnFinal}${turnInterim}`.replace(/\s+/g, " ").trim();
+                        if (turnCombined) {
+                            lastTurnTextRef.current = turnCombined;
+                            speechCapturedRef.current = turnCombined;
+                            const fullText = [committedTextRef.current, turnCombined].filter(Boolean).join(" ");
+                            writeVoiceTextToTarget(target, fullText);
                         }
-                    } finally {
-                        setTranscribing(false);
+                        setLiveInterim(turnInterim.trim());
+                    };
+
+                    rec.onerror = (ev) => {
+                        const code = ev?.error || "";
+                        if (!wantListeningRef.current) return;
+                        if (code === "no-speech" || code === "aborted") {
+                            return; // onend will smoothly restart if still listening
+                        }
+                        if (code === "not-allowed" || code === "service-not-allowed") {
+                            stopActiveVoice();
+                            setMessage({
+                                type: "error",
+                                text: "Please allow Microphone permission in your browser settings and tap Speak again.",
+                            });
+                            return;
+                        }
+                        // If live browser speech engine is unavailable (e.g. Brave/OEM browser), switch cleanly to Live Whisper
+                        if (!speechCapturedRef.current) {
+                            try {
+                                rec.onend = null;
+                                rec.stop();
+                            } catch {}
+                            recognitionRef.current = null;
+                            startLiveWhisperFallback(target, false);
+                        }
+                    };
+
+                    rec.onend = () => {
+                        if (lastTurnTextRef.current) {
+                            committedTextRef.current = [committedTextRef.current, lastTurnTextRef.current]
+                                .filter(Boolean)
+                                .join(" ")
+                                .trim();
+                            lastTurnTextRef.current = "";
+                            writeVoiceTextToTarget(target, committedTextRef.current);
+                        }
+                        setLiveInterim("");
+                        if (wantListeningRef.current) {
+                            setTimeout(() => {
+                                if (wantListeningRef.current) startWebSpeechTurn();
+                            }, 140);
+                        }
+                    };
+
+                    recognitionRef.current = rec;
+                    rec.start();
+                } catch {
+                    if (!speechCapturedRef.current) {
+                        startLiveWhisperFallback(target, false);
                     }
-                };
+                }
+            };
 
-                recorder.start();
-                recorderStarted = true;
-            } catch {
-                recorderStarted = false;
-            }
-        }
-
-        if (!liveStarted && !recorderStarted) {
-            setVoiceTarget("");
-            setMessage({ type: "error", text: "Please allow microphone permission to speak your idea." });
+            startWebSpeechTurn();
             return;
         }
 
-        recordTimerRef.current = setInterval(() => {
-            setRecordSec((s) => {
-                if (s >= 45) {
-                    stopActiveVoice();
-                    return s;
-                }
-                return s + 1;
-            });
-        }, 1000);
+        // TIER 3: Browser has no SpeechRecognition (e.g. Firefox) -> Live Rolling Whisper
+        await startLiveWhisperFallback(target, false);
     }
 
     async function handleGenerateNow(e) {
@@ -880,18 +1085,19 @@ export function PromptStudioPage() {
                                 </button>
                             </div>
 
-                            {/* Live Listening Indicator directly above input so user ALWAYS sees voice capture */}
+                            {/* Live Listening Indicator directly above input so user ALWAYS sees live voice recognition */}
                             {voiceTarget === "prompt" ? (
                                 <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
-                                    <span className="h-2.5 w-2.5 animate-ping rounded-full bg-red-600" />
-                                    <span>
-                                        Listening live ({recordSec}s)… speak now — words appear below!
-                                        {liveInterim ? ` “${liveInterim}”` : ""}
+                                    <span className="h-2.5 w-2.5 shrink-0 animate-ping rounded-full bg-red-600" />
+                                    <span className="truncate">
+                                        {voiceModeLabel || "Listening live"} ({recordSec}s)…
+                                        {liveInterim ? ` “${liveInterim}”` : " speak now — words print live below"}
                                     </span>
                                 </div>
                             ) : null}
 
                             <textarea
+                                ref={promptInputRef}
                                 rows={3}
                                 value={prompt}
                                 onChange={(e) => setPrompt(e.target.value)}
@@ -1176,16 +1382,17 @@ export function PromptStudioPage() {
 
                             {voiceTarget === "edit" ? (
                                 <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
-                                    <span className="h-2.5 w-2.5 animate-ping rounded-full bg-red-600" />
-                                    <span>
-                                        Listening live ({recordSec}s)… tell ORVA what to change!
-                                        {liveInterim ? ` “${liveInterim}”` : ""}
+                                    <span className="h-2.5 w-2.5 shrink-0 animate-ping rounded-full bg-red-600" />
+                                    <span className="truncate">
+                                        {voiceModeLabel || "Listening live"} ({recordSec}s)…
+                                        {liveInterim ? ` “${liveInterim}”` : " tell ORVA what to change"}
                                     </span>
                                 </div>
                             ) : null}
 
                             <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
                                 <input
+                                    ref={editInputRef}
                                     type="text"
                                     value={editInstruction}
                                     onChange={(e) => setEditInstruction(e.target.value)}
